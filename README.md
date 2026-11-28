@@ -36,6 +36,16 @@ npx mcphub list
 # Show server details
 npx mcphub info postgres
 
+# Inspect installed AI clients and configured servers
+npx mcphub status --json
+
+# Remove a server from AI clients
+npx mcphub uninstall filesystem
+
+# Machine-readable JSON output for scripts
+npx mcphub list --json
+npx mcphub search database --json
+
 # Show bundle contents before installing
 npx mcphub bundle show devops
 ```

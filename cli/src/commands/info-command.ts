@@ -14,16 +14,29 @@ export const infoCommand = defineCommand({
       description: "Server name",
       required: true,
     },
+    json: {
+      type: "boolean",
+      description: "Output raw JSON",
+    },
   },
   run({ args }) {
     const name = args.server as string;
     const server = findServer(name);
 
     if (!server) {
-      logger.error(`Server not found: ${pc.bold(name)}`);
-      logger.dim(`Run ${pc.bold("mcphub search <query>")} to find servers.`);
+      if (args.json) {
+        console.log(JSON.stringify({ error: "Server not found", server: name }, null, 2));
+      } else {
+        logger.error(`Server not found: ${pc.bold(name)}`);
+        logger.dim(`Run ${pc.bold("mcphub search <query>")} to find servers.`);
+      }
       process.exit(1);
       return; // unreachable — narrows server to RegistryServer for TS
+    }
+
+    if (args.json) {
+      console.log(JSON.stringify(server, null, 2));
+      return;
     }
 
     const verified = server.verified

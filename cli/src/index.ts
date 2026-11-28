@@ -6,6 +6,8 @@ import { searchCommand } from "./commands/search-command.js";
 import { infoCommand } from "./commands/info-command.js";
 import { installCommand } from "./commands/install-command.js";
 import { bundleCommand } from "./commands/bundle-command.js";
+import { uninstallCommand } from "./commands/uninstall-command.js";
+import { statusCommand } from "./commands/status-command.js";
 
 const main = defineCommand({
   meta: {
@@ -18,6 +20,9 @@ const main = defineCommand({
     search: searchCommand,
     info: infoCommand,
     install: installCommand,
+    uninstall: uninstallCommand,
+    remove: uninstallCommand,
+    status: statusCommand,
     bundle: bundleCommand,
   },
 });

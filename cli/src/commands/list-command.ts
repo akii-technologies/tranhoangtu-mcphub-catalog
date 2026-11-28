@@ -14,6 +14,10 @@ export const listCommand = defineCommand({
       description: "Filter by category (e.g. database, web, ai)",
       alias: "c",
     },
+    json: {
+      type: "boolean",
+      description: "Output raw JSON",
+    },
   },
   run({ args }) {
     const servers = listAllServers();
@@ -21,6 +25,11 @@ export const listCommand = defineCommand({
     const filtered = args.category
       ? servers.filter((s) => s.category === args.category)
       : servers;
+
+    if (args.json) {
+      console.log(JSON.stringify(filtered, null, 2));
+      return;
+    }
 
     if (filtered.length === 0) {
       logger.warn(

@@ -14,10 +14,19 @@ export const searchCommand = defineCommand({
       description: "Search query",
       required: true,
     },
+    json: {
+      type: "boolean",
+      description: "Output raw JSON",
+    },
   },
   run({ args }) {
     const query = args.query as string;
     const results = searchServers(query);
+
+    if (args.json) {
+      console.log(JSON.stringify(results, null, 2));
+      return;
+    }
 
     if (results.length === 0) {
       logger.warn(`No servers matched: ${pc.bold(query)}`);
