@@ -1,13 +1,15 @@
 /**
  * bundle-command.ts
- * CLI subcommand: mcphub bundle <list|show|install>
+ * CLI subcommand: mcphub bundle <list|show|install|export>
  * Manages curated server bundles — grouped collections by use case.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
-import type { ClientType } from "../clients/types.js";
+import type { ClientType, ServerEntry } from "../clients/types.js";
 import { buildInstallPlan, installDirect } from "../core/direct-installer.js";
 import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
 import {
@@ -303,6 +305,115 @@ const installCmd = defineCommand({
 	},
 });
 
+export interface ExportedBundleConfig {
+	bundle: string;
+	description: string;
+	mcpServers: Record<string, ServerEntry>;
+	unresolvedServers: string[];
+}
+
+/**
+ * Resolves a curated bundle into an `mcpServers` map suitable for AI client configs.
+ */
+export function exportBundleConfig(
+	bundleName: string,
+	exclude: string[] = [],
+): ExportedBundleConfig | null {
+	const bundle = findBundle(bundleName);
+	if (!bundle) return null;
+
+	const excludeSet = new Set(exclude.map((s) => s.trim()).filter(Boolean));
+	const mcpServers: Record<string, ServerEntry> = {};
+	const unresolvedServers: string[] = [];
+
+	for (const serverName of bundle.servers) {
+		if (excludeSet.has(serverName)) continue;
+		const server = findServer(serverName);
+		if (!server) {
+			unresolvedServers.push(serverName);
+			continue;
+		}
+		mcpServers[server.name] = server.config;
+	}
+
+	return {
+		bundle: bundle.name,
+		description: bundle.description,
+		mcpServers,
+		unresolvedServers,
+	};
+}
+
+const exportCmd = defineCommand({
+	meta: {
+		name: "export",
+		description: "Export a bundle's server definitions as portable mcpServers JSON",
+	},
+	args: {
+		name: {
+			type: "positional",
+			description: "Bundle name",
+			required: true,
+		},
+		output: {
+			type: "string",
+			description: "Write exported mcpServers JSON to a file instead of stdout",
+			alias: "o",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated server names to omit from export",
+		},
+		json: {
+			type: "boolean",
+			description: "Output JSON summary when writing to --output",
+			default: false,
+		},
+	},
+	async run({ args }) {
+		const excludeList = args.exclude ? (args.exclude as string).split(",") : [];
+		const exported = exportBundleConfig(args.name, excludeList);
+		if (!exported) {
+			const msg = `Bundle "${args.name}" not found.`;
+			if (args.json) {
+				console.log(JSON.stringify({ error: msg }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${msg}`);
+				console.log(pc.dim("  Run 'mcphub bundle list' to see available bundles."));
+			}
+			process.exit(1);
+		}
+
+		const payload = `${JSON.stringify({ mcpServers: exported.mcpServers }, null, 2)}\n`;
+		if (args.output) {
+			const targetPath = path.resolve(args.output);
+			fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+			fs.writeFileSync(targetPath, payload, "utf-8");
+			if (args.json) {
+				console.log(
+					JSON.stringify(
+						{
+							bundle: exported.bundle,
+							output: targetPath,
+							servers: Object.keys(exported.mcpServers),
+							unresolvedServers: exported.unresolvedServers,
+						},
+						null,
+						2,
+					),
+				);
+			} else {
+				console.log(
+					`${pc.green("✓")} Exported bundle ${pc.cyan(exported.bundle)} (${Object.keys(exported.mcpServers).length} server(s)) to ${pc.bold(targetPath)}`,
+				);
+			}
+			return;
+		}
+
+		process.stdout.write(payload);
+	},
+});
+
 export const bundleCommand = defineCommand({
 	meta: {
 		name: "bundle",
@@ -312,5 +423,6 @@ export const bundleCommand = defineCommand({
 		list: listCmd,
 		show: showCmd,
 		install: installCmd,
+		export: exportCmd,
 	},
 });

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
+import { exportBundleConfig } from "../src/commands/bundle-command.js";
 import { summarizeCategories } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { filterServers } from "../src/commands/list-command.js";
@@ -200,7 +201,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.8.0");
+	assert.equal(APP_VERSION, "0.9.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -656,4 +657,47 @@ test("summarizeCategories aggregates category counts and supports combined searc
 	const searchFiltered = filterServers(searchServers("search"), { verified: true });
 	assert.ok(searchFiltered.length > 0);
 	assert.ok(searchFiltered.every((s) => s.verified));
+});
+
+test("runDoctor supports targetServer filtering and populates remediation hints", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-doctor-filter-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("healthy-node", { command: process.execPath, args: ["--version"] });
+		gemini.addServer("broken-remote", {
+			type: "http",
+			url: "ftp://invalid.local",
+			env: { API_KEY: "YOUR_API_KEY" },
+		});
+
+		const filtered = runDoctor("gemini-cli", "broken-remote");
+		assert.equal(filtered.totalServers, 1);
+		assert.equal(filtered.errors, 1);
+		assert.equal(filtered.healthy, 0);
+		const diag = filtered.clients[0]?.servers[0];
+		assert.equal(diag?.name, "broken-remote");
+		assert.equal(diag?.fixes.length, 2);
+		assert.ok(diag?.fixes.some((f) => f.includes("http:// or https://")));
+		assert.ok(diag?.fixes.some((f) => f.includes("API_KEY")));
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("exportBundleConfig resolves portable mcpServers map and applies exclude filter", () => {
+	const exported = exportBundleConfig("devops", ["sentry"]);
+	assert.ok(exported);
+	assert.equal(exported.bundle, "devops");
+	assert.equal(exported.mcpServers.sentry, undefined);
+	assert.ok(exported.mcpServers.docker);
+	assert.equal(exportBundleConfig("nonexistent-bundle-xyz"), null);
 });

@@ -50,8 +50,11 @@ npx mcphub info postgres
 npx mcphub status --json
 
 # Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
-npx mcphub doctor --json
-npx mcphub doctor --failOn error
+npx mcphub doctor --fix-hints --json
+npx mcphub doctor --server postgres --fail-on error
+
+# Export a curated bundle as portable mcpServers JSON
+npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
 
 # Diff configured MCP servers between any two AI clients
 npx mcphub diff --left cursor --right vscode

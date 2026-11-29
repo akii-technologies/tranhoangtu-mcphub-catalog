@@ -13,6 +13,7 @@ export interface ServerDiagnostic {
 	transport: "stdio" | "remote" | "invalid";
 	status: HealthSeverity;
 	issues: string[];
+	fixes: string[];
 }
 
 export interface ClientDiagnostic {
@@ -65,6 +66,7 @@ function resolveCommandOnPath(command: string): boolean {
 
 function diagnoseServer(name: string, entry: ServerEntry): ServerDiagnostic {
 	const issues: string[] = [];
+	const fixes: string[] = [];
 	let status: HealthSeverity = "healthy";
 	let transport: ServerDiagnostic["transport"] = "invalid";
 
@@ -72,16 +74,19 @@ function diagnoseServer(name: string, entry: ServerEntry): ServerDiagnostic {
 		transport = "remote";
 		if (!/^https?:\/\//i.test(entry.url)) {
 			issues.push(`Invalid remote URL protocol: "${entry.url}"`);
+			fixes.push("Use an http:// or https:// remote MCP endpoint URL");
 			status = "error";
 		}
 	} else if (entry.command) {
 		transport = "stdio";
 		if (!resolveCommandOnPath(entry.command)) {
 			issues.push(`Command "${entry.command}" was not found on PATH`);
+			fixes.push(`Install "${entry.command}" or add its directory to PATH`);
 			status = "warning";
 		}
 	} else {
 		issues.push("Missing both command and url fields");
+		fixes.push('Specify either "command" (stdio) or "url" (remote HTTP/SSE) in server config');
 		status = "error";
 	}
 
@@ -89,20 +94,22 @@ function diagnoseServer(name: string, entry: ServerEntry): ServerDiagnostic {
 		for (const [envKey, envVal] of Object.entries(entry.env)) {
 			if (envVal.trim() === "" || PLACEHOLDER_RE.test(envVal.trim())) {
 				issues.push(`Environment variable "${envKey}" appears unset or placeholder`);
+				fixes.push(`Set environment variable "${envKey}" to a valid value in client config`);
 				if (status === "healthy") status = "warning";
 			}
 		}
 	}
 
-	return { name, transport, status, issues };
+	return { name, transport, status, issues, fixes };
 }
 
 /**
  * Audits detected AI client MCP configs, checking command resolvability,
  * remote URLs, and unset/placeholder environment variables.
  */
-export function runDoctor(targetClient?: ClientType): DoctorReport {
+export function runDoctor(targetClient?: ClientType, targetServer?: string): DoctorReport {
 	const types = targetClient ? [targetClient] : getValidClientTypes();
+	const serverFilter = targetServer?.trim() || undefined;
 	const clients: ClientDiagnostic[] = [];
 	let detectedClients = 0;
 	let totalServers = 0;
@@ -116,7 +123,9 @@ export function runDoctor(targetClient?: ClientType): DoctorReport {
 		if (detected) detectedClients += 1;
 
 		const rawServers = detected ? handler.listServers() : {};
-		const serverNames = Object.keys(rawServers).sort();
+		const serverNames = Object.keys(rawServers)
+			.filter((srvName) => !serverFilter || srvName === serverFilter)
+			.sort();
 		const servers = serverNames.map((srvName) => {
 			const diag = diagnoseServer(srvName, rawServers[srvName] ?? {});
 			totalServers += 1;
@@ -180,9 +189,19 @@ export const doctorCommand = defineCommand({
 			description: `Check a specific client (${getValidClientTypes().join(", ")})`,
 			alias: "c",
 		},
-		failOn: {
+		server: {
+			type: "string",
+			description: "Filter diagnostics to a single MCP server name",
+			alias: "s",
+		},
+		"fail-on": {
 			type: "string",
 			description: "Exit with code 1 when threshold is met (error|warning)",
+		},
+		"fix-hints": {
+			type: "boolean",
+			description: "Show actionable remediation hints for warnings and errors",
+			default: false,
 		},
 		json: {
 			type: "boolean",
@@ -192,10 +211,15 @@ export const doctorCommand = defineCommand({
 	run({ args }) {
 		const validClients = getValidClientTypes();
 		const targetClient = args.client as ClientType | undefined;
+		const targetServer = args.server as string | undefined;
+		const rawFailOn = (args["fail-on"] ?? (args as Record<string, unknown>).failOn) as
+			| string
+			| undefined;
+		const showFixHints = Boolean(args["fix-hints"] ?? (args as Record<string, unknown>).fixHints);
 
 		let failOn: FailOnThreshold | undefined;
 		try {
-			failOn = validateFailOn(args.failOn);
+			failOn = validateFailOn(rawFailOn);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			if (args.json) {
@@ -219,7 +243,7 @@ export const doctorCommand = defineCommand({
 			process.exit(1);
 		}
 
-		const report = runDoctor(targetClient);
+		const report = runDoctor(targetClient, targetServer);
 		if (args.json) {
 			console.log(JSON.stringify(report, null, 2));
 			if (shouldFailDoctor(report, failOn)) {
@@ -245,6 +269,11 @@ export const doctorCommand = defineCommand({
 				console.log(`    [${icon}] ${s.name} (${s.transport})`);
 				for (const issue of s.issues) {
 					console.log(`      - ${issue}`);
+				}
+				if (showFixHints && s.fixes.length > 0) {
+					for (const fix of s.fixes) {
+						console.log(`      ${pc.dim(`Hint: ${fix}`)}`);
+					}
 				}
 			}
 		}
