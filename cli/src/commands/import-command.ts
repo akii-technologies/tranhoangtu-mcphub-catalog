@@ -8,15 +8,25 @@ import { importClientConfigs } from "../core/config-portability.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
+function failImport(msg: string, asJson: boolean): never {
+	if (asJson) {
+		console.log(JSON.stringify({ error: msg }, null, 2));
+	} else {
+		console.error(`${pc.red("✗")} ${msg}`);
+	}
+	process.exit(1);
+}
+
 export const importCommand = defineCommand({
 	meta: {
 		name: "import",
-		description: "Import MCP server entries from an exported JSON snapshot into AI clients",
+		description:
+			"Import MCP server entries from an exported JSON snapshot or mcpServers file into AI clients",
 	},
 	args: {
 		file: {
 			type: "positional",
-			description: "Path to a JSON snapshot created by `mcphub export`",
+			description: "Path to a JSON snapshot created by `mcphub export` or `mcphub bundle export`",
 			required: true,
 		},
 		client: {
@@ -28,7 +38,7 @@ export const importCommand = defineCommand({
 			description: "Overwrite existing server entries instead of skipping them",
 			default: false,
 		},
-		dryRun: {
+		"dry-run": {
 			type: "boolean",
 			description: "Preview entries that would be imported without writing config files",
 			default: false,
@@ -41,27 +51,26 @@ export const importCommand = defineCommand({
 	},
 	async run({ args }) {
 		const client = args.client as ClientType | undefined;
+		const asJson = Boolean(args.json);
+		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+
 		if (client && !VALID_CLIENTS.includes(client)) {
-			console.error(
-				`${pc.red("✗")} Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`,
-			);
-			process.exit(1);
+			failImport(`Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`, asJson);
 		}
 
 		const filePath = path.resolve(args.file);
 		if (!fs.existsSync(filePath)) {
-			console.error(`${pc.red("✗")} Snapshot file not found: ${filePath}`);
-			process.exit(1);
+			failImport(`Snapshot file not found: ${filePath}`, asJson);
 		}
 
 		let snapshot: unknown;
 		try {
 			snapshot = JSON.parse(fs.readFileSync(filePath, "utf-8"));
 		} catch (err) {
-			console.error(
-				`${pc.red("✗")} Failed to parse JSON snapshot: ${err instanceof Error ? err.message : String(err)}`,
+			failImport(
+				`Failed to parse JSON snapshot: ${err instanceof Error ? err.message : String(err)}`,
+				asJson,
 			);
-			process.exit(1);
 		}
 
 		let report: ReturnType<typeof importClientConfigs>;
@@ -69,14 +78,13 @@ export const importCommand = defineCommand({
 			report = importClientConfigs(snapshot, {
 				client,
 				overwrite: Boolean(args.overwrite),
-				dryRun: Boolean(args.dryRun),
+				dryRun: isDryRun,
 			});
 		} catch (err) {
-			console.error(`${pc.red("✗")} ${err instanceof Error ? err.message : String(err)}`);
-			process.exit(1);
+			failImport(err instanceof Error ? err.message : String(err), asJson);
 		}
 
-		if (args.json) {
+		if (asJson) {
 			console.log(JSON.stringify(report, null, 2));
 			return;
 		}

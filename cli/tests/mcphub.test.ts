@@ -201,7 +201,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.9.0");
+	assert.equal(APP_VERSION, "0.10.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -700,4 +700,52 @@ test("exportBundleConfig resolves portable mcpServers map and applies exclude fi
 	assert.equal(exported.mcpServers.sentry, undefined);
 	assert.ok(exported.mcpServers.docker);
 	assert.equal(exportBundleConfig("nonexistent-bundle-xyz"), null);
+});
+
+test("importClientConfigs supports flat mcpServers format across detected or targeted clients", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-mcpservers-import-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("existing", { command: "npx", args: ["-y", "existing"] });
+
+		const payload = {
+			mcpServers: {
+				existing: { command: "npx", args: ["-y", "new-existing"] },
+				fetch: { command: "uvx", args: ["mcp-server-fetch"] },
+			},
+		};
+
+		const dry = importClientConfigs(payload, { client: "gemini-cli", dryRun: true });
+		assert.equal(dry.dryRun, true);
+		assert.equal(dry.totalImported, 1);
+		assert.equal(dry.totalSkipped, 1);
+		assert.equal(gemini.listServers().fetch, undefined);
+
+		const applied = importClientConfigs(payload, { dryRun: false });
+		assert.equal(applied.clients.length, 1);
+		assert.equal(applied.totalImported, 1);
+		assert.deepEqual(gemini.listServers().fetch, {
+			command: "uvx",
+			args: ["mcp-server-fetch"],
+		});
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

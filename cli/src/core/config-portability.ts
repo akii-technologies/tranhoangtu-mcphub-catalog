@@ -88,18 +88,31 @@ export function importClientConfigs(snapshot: unknown, options: ImportOptions = 
 	if (doc.schemaVersion !== undefined && doc.schemaVersion !== 1) {
 		throw new Error(`Unsupported snapshot schemaVersion: ${String(doc.schemaVersion)}`);
 	}
-	if (typeof doc.clients !== "object" || doc.clients === null || Array.isArray(doc.clients)) {
-		throw new Error('Invalid snapshot: missing "clients" map.');
-	}
 
 	const validTypes = new Set(getValidClientTypes());
 	if (options.client && !validTypes.has(options.client)) {
 		throw new Error(`Unknown client type "${options.client}".`);
 	}
 
+	let clientEntries: [string, unknown][];
+	if (typeof doc.clients === "object" && doc.clients !== null && !Array.isArray(doc.clients)) {
+		clientEntries = Object.entries(doc.clients as Record<string, unknown>);
+	} else if (
+		doc.clients === undefined &&
+		typeof doc.mcpServers === "object" &&
+		doc.mcpServers !== null &&
+		!Array.isArray(doc.mcpServers)
+	) {
+		const targetTypes = options.client
+			? [options.client]
+			: getValidClientTypes().filter((type) => getClientByType(type).isInstalled());
+		clientEntries = targetTypes.map((type) => [type, doc.mcpServers]);
+	} else {
+		throw new Error('Invalid snapshot: expected a "clients" map or "mcpServers" object.');
+	}
+
 	const dryRun = options.dryRun ?? false;
 	const overwrite = options.overwrite ?? false;
-	const clientEntries = Object.entries(doc.clients as Record<string, unknown>);
 	const results: ImportClientResult[] = [];
 	let totalImported = 0;
 	let totalSkipped = 0;

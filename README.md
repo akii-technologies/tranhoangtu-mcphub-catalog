@@ -64,9 +64,9 @@ npx mcphub diff --left cursor --right vscode --json
 npx mcphub sync --from cursor --dry-run
 npx mcphub sync --from cursor --to opencode
 
-# Export & import portable server snapshots across machines or clients
+# Export & import portable server snapshots or standard mcpServers JSON files
 npx mcphub export -o mcphub-snapshot.json
-npx mcphub import mcphub-snapshot.json --dry-run
+npx mcphub import mcp-servers.json --dry-run --json
 npx mcphub import mcphub-snapshot.json --overwrite --json
 
 # Remove a server from AI clients

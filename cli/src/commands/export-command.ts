@@ -33,9 +33,12 @@ export const exportCommand = defineCommand({
 	async run({ args }) {
 		const client = args.client as ClientType | undefined;
 		if (client && !VALID_CLIENTS.includes(client)) {
-			console.error(
-				`${pc.red("✗")} Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`,
-			);
+			const msg = `Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`;
+			if (args.json) {
+				console.log(JSON.stringify({ error: msg }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${msg}`);
+			}
 			process.exit(1);
 		}
 
