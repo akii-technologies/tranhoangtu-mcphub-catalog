@@ -70,6 +70,23 @@ export function isNoEnvFlag(args: Record<string, unknown>): boolean {
 }
 
 /**
+ * Splits a comma-separated CLI filter option into trimmed lowercase unique values.
+ */
+export function parseCsvFilter(raw?: string): string[] {
+	if (!raw) return [];
+	const seen = new Set<string>();
+	const values: string[] = [];
+	for (const part of raw.split(",")) {
+		const norm = part.trim().toLowerCase();
+		if (norm && !seen.has(norm)) {
+			seen.add(norm);
+			values.push(norm);
+		}
+	}
+	return values;
+}
+
+/**
  * Filters registry servers by category, tag, package source, verified status, env requirement, and limit.
  */
 export function filterServers(
@@ -77,14 +94,15 @@ export function filterServers(
 	opts: ListFilterOptions,
 ): RegistryServer[] {
 	const category = opts.category?.trim().toLowerCase();
-	const tag = opts.tag?.trim().toLowerCase();
-	const source = opts.source?.trim().toLowerCase();
+	const tags = parseCsvFilter(opts.tag);
+	const sources = parseCsvFilter(opts.source);
 
 	const matched = servers.filter((s) => {
 		if (category && s.category.toLowerCase() !== category) return false;
-		if (source && s.source.toLowerCase() !== source) return false;
+		if (sources.length > 0 && !sources.includes(s.source.toLowerCase())) return false;
 		if (opts.verified && !s.verified) return false;
-		if (tag && !(s.tags ?? []).some((t) => t.toLowerCase() === tag)) return false;
+		if (tags.length > 0 && !(s.tags ?? []).some((t) => tags.includes(t.toLowerCase())))
+			return false;
 		if (opts.noEnv && Object.keys(s.config.env ?? {}).length > 0) return false;
 		return true;
 	});
@@ -110,12 +128,12 @@ export const listCommand = defineCommand({
 		},
 		tag: {
 			type: "string",
-			description: "Filter by server tag (case-insensitive exact match)",
+			description: "Filter by server tag(s) (comma-separated, case-insensitive)",
 			alias: "t",
 		},
 		source: {
 			type: "string",
-			description: "Filter by package source (e.g. npm, pypi, docker)",
+			description: "Filter by package source(s) (comma-separated, e.g. npm,pypi,docker)",
 			alias: "s",
 		},
 		verified: {

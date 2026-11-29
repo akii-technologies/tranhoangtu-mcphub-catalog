@@ -10,6 +10,13 @@ import {
 	parseServerSort,
 } from "./list-command.js";
 
+/**
+ * Returns true when `mcphub search --exit-code` should fail on zero matches.
+ */
+export function shouldFailEmptySearch(resultsCount: number, exitCodeFlag: boolean): boolean {
+	return exitCodeFlag && resultsCount === 0;
+}
+
 export const searchCommand = defineCommand({
 	meta: {
 		name: "search",
@@ -28,12 +35,12 @@ export const searchCommand = defineCommand({
 		},
 		tag: {
 			type: "string",
-			description: "Filter matches by exact tag",
+			description: "Filter matches by tag(s) (comma-separated, case-insensitive)",
 			alias: "t",
 		},
 		source: {
 			type: "string",
-			description: "Filter matches by package source (e.g. npm, pypi, docker)",
+			description: "Filter matches by package source(s) (comma-separated, e.g. npm,pypi,docker)",
 			alias: "s",
 		},
 		verified: {
@@ -54,6 +61,11 @@ export const searchCommand = defineCommand({
 		sort: {
 			type: "string",
 			description: "Sort results by field (name|category|verified)",
+		},
+		"exit-code": {
+			type: "boolean",
+			description: "Exit with code 1 when no matching servers are found",
+			default: false,
 		},
 		json: {
 			type: "boolean",
@@ -91,12 +103,18 @@ export const searchCommand = defineCommand({
 
 		if (args.json) {
 			console.log(JSON.stringify(results, null, 2));
+			if (shouldFailEmptySearch(results.length, Boolean(args["exit-code"]))) {
+				process.exitCode = 1;
+			}
 			return;
 		}
 
 		if (results.length === 0) {
 			logger.warn(`No servers matched: ${pc.bold(query)}`);
 			logger.dim("Try: mcphub list");
+			if (shouldFailEmptySearch(results.length, Boolean(args["exit-code"]))) {
+				process.exitCode = 1;
+			}
 			return;
 		}
 

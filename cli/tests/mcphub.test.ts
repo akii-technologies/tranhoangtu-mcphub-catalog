@@ -32,10 +32,12 @@ import {
 import {
 	filterServers,
 	isNoEnvFlag,
+	parseCsvFilter,
 	parsePositiveLimit,
 	parseServerSort,
 	sortServers,
 } from "../src/commands/list-command.js";
+import { shouldFailEmptySearch } from "../src/commands/search-command.js";
 import { hasStatusFailure, inspectClientStatus } from "../src/commands/status-command.js";
 import { hasSyncDrift } from "../src/commands/sync-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
@@ -241,7 +243,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.22.0");
+	assert.equal(APP_VERSION, "0.23.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1293,4 +1295,62 @@ test("buildBundleMcpSnippet creates a multi-server mcpServers payload without mu
 	assert.deepEqual(Object.keys(snippet.mcpServers), ["github", "fetch"]);
 	assert.equal(snippet.mcpServers.github?.command, "npx");
 	assert.equal(snippet.mcpServers.fetch?.command, "uvx");
+});
+
+test("parseCsvFilter, multi-tag/source filterServers, and shouldFailEmptySearch behave consistently", () => {
+	assert.deepEqual(parseCsvFilter(undefined), []);
+	assert.deepEqual(parseCsvFilter(" db, SQL ,db, "), ["db", "sql"]);
+
+	const sample = [
+		{
+			name: "pg",
+			description: "Postgres MCP",
+			package: "@org/pg",
+			source: "npm",
+			category: "database",
+			tags: ["sql", "postgres"],
+			author: "MCP",
+			verified: true,
+			config: { command: "npx", args: ["-y", "@org/pg"] },
+		},
+		{
+			name: "qdrant",
+			description: "Qdrant MCP",
+			package: "mcp-server-qdrant",
+			source: "pypi",
+			category: "database",
+			tags: ["vector"],
+			author: "Qdrant",
+			verified: true,
+			config: { command: "uvx", args: ["mcp-server-qdrant"] },
+		},
+		{
+			name: "git-docker",
+			description: "Git Docker MCP",
+			package: "mcp/git",
+			source: "docker",
+			category: "developer-tools",
+			tags: ["git"],
+			author: "MCP",
+			verified: true,
+			config: { command: "docker", args: ["run", "mcp/git"] },
+		},
+	];
+
+	assert.deepEqual(
+		filterServers(sample, { tag: "sql, VECTOR" }).map((s) => s.name),
+		["pg", "qdrant"],
+	);
+	assert.deepEqual(
+		filterServers(sample, { source: "npm,docker" }).map((s) => s.name),
+		["pg", "git-docker"],
+	);
+	assert.deepEqual(
+		filterServers(sample, { tag: "vector", source: "pypi,docker" }).map((s) => s.name),
+		["qdrant"],
+	);
+
+	assert.equal(shouldFailEmptySearch(0, true), true);
+	assert.equal(shouldFailEmptySearch(2, true), false);
+	assert.equal(shouldFailEmptySearch(0, false), false);
 });
