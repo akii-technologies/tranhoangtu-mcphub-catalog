@@ -1,0 +1,97 @@
+import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
+import type { ClientType, ServerEntry } from "../clients/types.js";
+
+export interface ClientDiffChangedEntry {
+	name: string;
+	fields: string[];
+}
+
+export interface ClientDiffReport {
+	left: ClientType;
+	leftDisplayName: string;
+	right: ClientType;
+	rightDisplayName: string;
+	onlyLeft: string[];
+	onlyRight: string[];
+	changed: ClientDiffChangedEntry[];
+	identical: string[];
+}
+
+function stableRecordEntries(rec?: Record<string, string>): Array<[string, string]> {
+	if (!rec) return [];
+	return Object.keys(rec)
+		.sort()
+		.map((k) => [k, rec[k] ?? ""]);
+}
+
+function diffServerEntries(a: ServerEntry, b: ServerEntry): string[] {
+	const fields: string[] = [];
+	if ((a.command ?? "") !== (b.command ?? "")) {
+		fields.push("command");
+	}
+	if (JSON.stringify(a.args ?? []) !== JSON.stringify(b.args ?? [])) {
+		fields.push("args");
+	}
+	if ((a.url ?? "") !== (b.url ?? "")) {
+		fields.push("url");
+	}
+	if ((a.type ?? "") !== (b.type ?? "")) {
+		fields.push("type");
+	}
+	if (JSON.stringify(stableRecordEntries(a.env)) !== JSON.stringify(stableRecordEntries(b.env))) {
+		fields.push("env");
+	}
+	return fields;
+}
+
+/**
+ * Compares configured MCP servers between two AI clients without leaking raw env secret values.
+ */
+export function diffClientConfigs(left: ClientType, right: ClientType): ClientDiffReport {
+	const valid = new Set(getValidClientTypes());
+	if (!valid.has(left)) {
+		throw new Error(`Unknown left client "${left}".`);
+	}
+	if (!valid.has(right)) {
+		throw new Error(`Unknown right client "${right}".`);
+	}
+
+	const leftHandler = getClientByType(left);
+	const rightHandler = getClientByType(right);
+	const leftServers = leftHandler.listServers();
+	const rightServers = rightHandler.listServers();
+
+	const names = new Set([...Object.keys(leftServers), ...Object.keys(rightServers)]);
+	const onlyLeft: string[] = [];
+	const onlyRight: string[] = [];
+	const changed: ClientDiffChangedEntry[] = [];
+	const identical: string[] = [];
+
+	for (const name of [...names].sort()) {
+		const leftEntry = leftServers[name];
+		const rightEntry = rightServers[name];
+		if (leftEntry && !rightEntry) {
+			onlyLeft.push(name);
+		} else if (!leftEntry && rightEntry) {
+			onlyRight.push(name);
+		} else if (leftEntry && rightEntry) {
+			const fields = diffServerEntries(leftEntry, rightEntry);
+			if (fields.length > 0) {
+				changed.push({ name, fields });
+			} else {
+				identical.push(name);
+			}
+		}
+	}
+
+	return {
+		left: leftHandler.type,
+		leftDisplayName: leftHandler.displayName,
+		right: rightHandler.type,
+		rightDisplayName: rightHandler.displayName,
+		onlyLeft,
+		onlyRight,
+		changed,
+		identical,
+	};
+}

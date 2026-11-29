@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
-import { runDoctor } from "../src/commands/doctor-command.js";
+import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
+import { filterServers } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
+import { diffClientConfigs } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import { exportClientConfigs, importClientConfigs } from "../src/core/config-portability.js";
 import { installDirect } from "../src/core/direct-installer.js";
@@ -193,7 +195,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.5.0");
+	assert.equal(APP_VERSION, "0.6.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -424,4 +426,118 @@ test("ContinueClient and config export/import preserve existing servers unless o
 		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
+});
+
+test("diffClientConfigs identifies onlyLeft, onlyRight, changed fields, and identical servers", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-diff-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+
+	try {
+		const cursor = getClientByType("cursor");
+		const vscode = getClientByType("vscode");
+
+		cursor.addServer("same", { command: "npx", args: ["-y", "pkg-same"] });
+		vscode.addServer("same", { command: "npx", args: ["-y", "pkg-same"] });
+
+		cursor.addServer("only-cursor", { command: "uvx", args: ["mcp-a"] });
+		vscode.addServer("only-vscode", { url: "https://example.com/mcp", type: "http" });
+
+		cursor.addServer("drifted", {
+			command: "npx",
+			args: ["-y", "pkg-v1"],
+			env: { API_TOKEN: "secret-a" },
+		});
+		vscode.addServer("drifted", {
+			command: "npx",
+			args: ["-y", "pkg-v2"],
+			env: { API_TOKEN: "secret-b" },
+		});
+
+		const report = diffClientConfigs("cursor", "vscode");
+		assert.deepEqual(report.onlyLeft, ["only-cursor"]);
+		assert.deepEqual(report.onlyRight, ["only-vscode"]);
+		assert.deepEqual(report.identical, ["same"]);
+		assert.equal(report.changed.length, 1);
+		assert.equal(report.changed[0]?.name, "drifted");
+		assert.deepEqual(report.changed[0]?.fields, ["args", "env"]);
+		assert.equal(JSON.stringify(report).includes("secret-a"), false);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("filterServers and doctor --fail-on threshold helpers filter and enforce policies cleanly", () => {
+	const sample = [
+		{
+			name: "alpha",
+			package: "@org/alpha",
+			source: "npm",
+			description: "Alpha search server",
+			category: "web",
+			tags: ["search", "Web"],
+			author: "test",
+			verified: true,
+			config: { command: "npx", args: ["-y", "@org/alpha"] },
+		},
+		{
+			name: "beta",
+			package: "mcp-beta",
+			source: "pypi",
+			description: "Beta local runner",
+			category: "developer-tools",
+			tags: ["local"],
+			author: "test",
+			verified: false,
+			config: { command: "uvx", args: ["mcp-beta"] },
+		},
+	];
+
+	assert.deepEqual(
+		filterServers(sample, { tag: "SEARCH", source: "npm", verified: true }).map((s) => s.name),
+		["alpha"],
+	);
+	assert.deepEqual(
+		filterServers(sample, { source: "pypi" }).map((s) => s.name),
+		["beta"],
+	);
+
+	assert.equal(validateFailOn("WARNING"), "warning");
+	assert.throws(() => validateFailOn("critical"), /Invalid --fail-on/);
+	assert.equal(
+		shouldFailDoctor(
+			{
+				checkedClients: 1,
+				detectedClients: 1,
+				totalServers: 1,
+				healthy: 0,
+				warnings: 1,
+				errors: 0,
+				clients: [],
+			},
+			"error",
+		),
+		false,
+	);
+	assert.equal(
+		shouldFailDoctor(
+			{
+				checkedClients: 1,
+				detectedClients: 1,
+				totalServers: 1,
+				healthy: 0,
+				warnings: 1,
+				errors: 0,
+				clients: [],
+			},
+			"warning",
+		),
+		true,
+	);
 });

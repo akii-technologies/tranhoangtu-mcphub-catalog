@@ -30,8 +30,9 @@ npx mcphub bundle install web-developer
 # Search servers
 npx mcphub search database
 
-# List all available servers
+# List all available servers (or filter by category, tag, source, or verified status)
 npx mcphub list
+npx mcphub list --tag search --source npm --verified
 
 # Show server details
 npx mcphub info postgres
@@ -41,6 +42,11 @@ npx mcphub status --json
 
 # Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
 npx mcphub doctor --json
+npx mcphub doctor --failOn error
+
+# Diff configured MCP servers between any two AI clients
+npx mcphub diff --left cursor --right vscode
+npx mcphub diff --left cursor --right vscode --json
 
 # Sync configured MCP servers from one client to all other detected clients (or --to <client>)
 npx mcphub sync --from cursor --dry-run
