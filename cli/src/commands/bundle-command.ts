@@ -18,6 +18,7 @@ import {
 	listAllBundles,
 	resolveBundleServers,
 } from "../core/registry-loader.js";
+import { formatServerEnvBlock, getSortedServerEnvEntries } from "./info-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -52,6 +53,44 @@ export function buildBundleMcpSnippet(servers: RegistryServer[]): {
 		mcpServers[s.name] = s.config;
 	}
 	return { mcpServers };
+}
+
+/**
+ * Builds a combined `.env` template grouped by server for every server in a bundle that requires env vars.
+ */
+export function buildBundleEnvTemplate(bundleName: string, servers: RegistryServer[]): string {
+	const sections = servers.map((s) => formatServerEnvBlock(s)).filter((block) => block.length > 0);
+	if (sections.length === 0) {
+		return `# No environment variables required for bundle ${bundleName}\n`;
+	}
+	return `# .env template for bundle ${bundleName}\n\n${sections.join("\n\n")}\n`;
+}
+
+/**
+ * Builds structured env-var metadata across all resolved servers in a bundle.
+ */
+export function collectBundleEnvSummary(servers: RegistryServer[]): {
+	keys: string[];
+	envByServer: Record<string, Record<string, string>>;
+} {
+	const keySet = new Set<string>();
+	const envByServer: Record<string, Record<string, string>> = {};
+	for (const s of servers) {
+		const entries = getSortedServerEnvEntries(s);
+		if (entries.length === 0) {
+			continue;
+		}
+		const rec: Record<string, string> = {};
+		for (const [k, v] of entries) {
+			rec[k] = v;
+			keySet.add(k);
+		}
+		envByServer[s.name] = rec;
+	}
+	return {
+		keys: [...keySet].sort((a, b) => a.localeCompare(b)),
+		envByServer,
+	};
 }
 
 const listCmd = defineCommand({
@@ -124,6 +163,12 @@ const showCmd = defineCommand({
 			description: "Output ready-to-paste .mcp.json snippet for all resolved servers",
 			default: false,
 		},
+		"env-template": {
+			type: "boolean",
+			description:
+				"Output combined .env template for bundle servers requiring environment variables",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -132,6 +177,9 @@ const showCmd = defineCommand({
 	},
 	async run({ args }) {
 		const asMcpConfig = Boolean(args["mcp-config"] ?? (args as Record<string, unknown>).mcpConfig);
+		const asEnvTemplate = Boolean(
+			args["env-template"] ?? (args as Record<string, unknown>).envTemplate,
+		);
 		const bundle = findBundle(args.name);
 		if (!bundle) {
 			if (args.json || asMcpConfig) {
@@ -148,6 +196,27 @@ const showCmd = defineCommand({
 		const servers = resolveBundleServers(bundle);
 		if (asMcpConfig) {
 			console.log(JSON.stringify(buildBundleMcpSnippet(servers), null, 2));
+			return;
+		}
+		if (asEnvTemplate) {
+			const template = buildBundleEnvTemplate(bundle.name, servers);
+			if (args.json) {
+				const { keys, envByServer } = collectBundleEnvSummary(servers);
+				console.log(
+					JSON.stringify(
+						{
+							bundle: bundle.name,
+							keys,
+							envByServer,
+							template,
+						},
+						null,
+						2,
+					),
+				);
+			} else {
+				process.stdout.write(template);
+			}
 			return;
 		}
 		if (args.json) {

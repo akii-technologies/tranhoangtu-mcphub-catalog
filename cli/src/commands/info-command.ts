@@ -18,18 +18,35 @@ export function buildMcpServerSnippet(server: RegistryServer): {
 }
 
 /**
+ * Returns deterministically sorted `[KEY, VALUE]` environment variable pairs for a server.
+ */
+export function getSortedServerEnvEntries(server: RegistryServer): Array<[string, string]> {
+	return Object.entries(server.config.env ?? {}).sort(([a], [b]) => a.localeCompare(b));
+}
+
+/**
+ * Formats a `# name (package)` + `KEY=VALUE` `.env` block for one server, or empty if no env vars exist.
+ */
+export function formatServerEnvBlock(server: RegistryServer, headingPrefix = ""): string {
+	const entries = getSortedServerEnvEntries(server);
+	if (entries.length === 0) {
+		return "";
+	}
+	return [
+		`# ${headingPrefix}${server.name} (${server.package})`,
+		...entries.map(([key, value]) => `${key}=${value}`),
+	].join("\n");
+}
+
+/**
  * Builds a `.env` template containing every environment variable required by one server.
  */
 export function buildEnvTemplate(server: RegistryServer): string {
-	const entries = Object.entries(server.config.env ?? {}).sort(([a], [b]) => a.localeCompare(b));
-	if (entries.length === 0) {
+	const block = formatServerEnvBlock(server, ".env template for ");
+	if (!block) {
 		return `# No environment variables required for ${server.name}\n`;
 	}
-	const lines = [
-		`# .env template for ${server.name} (${server.package})`,
-		...entries.map(([key, value]) => `${key}=${value}`),
-	];
-	return `${lines.join("\n")}\n`;
+	return `${block}\n`;
 }
 
 export const infoCommand = defineCommand({

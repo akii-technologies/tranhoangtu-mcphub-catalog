@@ -5,7 +5,9 @@ import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
 import {
+	buildBundleEnvTemplate,
 	buildBundleMcpSnippet,
+	collectBundleEnvSummary,
 	exportBundleConfig,
 	filterBundles,
 } from "../src/commands/bundle-command.js";
@@ -243,7 +245,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.24.0");
+	assert.equal(APP_VERSION, "0.25.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1396,4 +1398,83 @@ test("buildEnvTemplate formats sorted .env lines and handles servers without env
 		config: { command: "uvx", args: ["mcp-server-fetch"] },
 	});
 	assert.equal(noEnv, "# No environment variables required for fetch\n");
+});
+
+test("buildBundleEnvTemplate and collectBundleEnvSummary aggregate multi-server env templates cleanly", () => {
+	const postgres = {
+		name: "postgres",
+		description: "Postgres MCP",
+		package: "@modelcontextprotocol/server-postgres",
+		source: "npm",
+		category: "database",
+		tags: [],
+		author: "MCP",
+		verified: true,
+		config: {
+			command: "npx",
+			env: {
+				PGUSER: "readonly",
+				DATABASE_URL: "postgresql://localhost:5432/app",
+			},
+		},
+	};
+	const github = {
+		name: "github",
+		description: "GitHub MCP",
+		package: "@modelcontextprotocol/server-github",
+		source: "npm",
+		category: "developer-tools",
+		tags: [],
+		author: "MCP",
+		verified: true,
+		config: {
+			command: "npx",
+			env: { GITHUB_PERSONAL_ACCESS_TOKEN: "<token>" },
+		},
+	};
+	const fetchSrv = {
+		name: "fetch",
+		description: "Fetch MCP",
+		package: "mcp-server-fetch",
+		source: "pypi",
+		category: "web",
+		tags: [],
+		author: "MCP",
+		verified: true,
+		config: { command: "uvx", args: ["mcp-server-fetch"] },
+	};
+
+	const template = buildBundleEnvTemplate("devops", [postgres, fetchSrv, github]);
+	assert.equal(
+		template,
+		[
+			"# .env template for bundle devops",
+			"",
+			"# postgres (@modelcontextprotocol/server-postgres)",
+			"DATABASE_URL=postgresql://localhost:5432/app",
+			"PGUSER=readonly",
+			"",
+			"# github (@modelcontextprotocol/server-github)",
+			"GITHUB_PERSONAL_ACCESS_TOKEN=<token>",
+			"",
+		].join("\n"),
+	);
+
+	assert.deepEqual(collectBundleEnvSummary([postgres, fetchSrv, github]), {
+		keys: ["DATABASE_URL", "GITHUB_PERSONAL_ACCESS_TOKEN", "PGUSER"],
+		envByServer: {
+			postgres: {
+				DATABASE_URL: "postgresql://localhost:5432/app",
+				PGUSER: "readonly",
+			},
+			github: {
+				GITHUB_PERSONAL_ACCESS_TOKEN: "<token>",
+			},
+		},
+	});
+
+	assert.equal(
+		buildBundleEnvTemplate("web-lite", [fetchSrv]),
+		"# No environment variables required for bundle web-lite\n",
+	);
 });

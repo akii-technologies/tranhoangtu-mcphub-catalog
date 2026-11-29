@@ -88,9 +88,10 @@ npx mcphub search database --json
 npx mcphub bundle list --json
 npx mcphub bundle list --server postgres --json
 
-# Show bundle contents before installing (or as JSON / ready-to-paste .mcp.json snippet)
+# Show bundle contents before installing (or as JSON, .mcp.json snippet, or combined .env template)
 npx mcphub bundle show devops --json
 npx mcphub bundle show devops --mcp-config
+npx mcphub bundle show devops --env-template
 ```
 
 ## Available Bundles
