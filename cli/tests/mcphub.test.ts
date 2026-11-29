@@ -11,7 +11,11 @@ import { filterServers } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
 import { diffClientConfigs, hasClientDiff } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
-import { exportClientConfigs, importClientConfigs } from "../src/core/config-portability.js";
+import {
+	exportClientConfigs,
+	exportPortableMcpServers,
+	importClientConfigs,
+} from "../src/core/config-portability.js";
 import {
 	buildInstallPlan,
 	findPlaceholderEnvVars,
@@ -201,7 +205,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.11.0");
+	assert.equal(APP_VERSION, "0.12.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -808,6 +812,55 @@ test("syncClientServers supports server allowlist and prune while hasClientDiff 
 
 		const convergedDiff = diffClientConfigs("gemini-cli", "continue");
 		assert.equal(hasClientDiff(convergedDiff), false);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("exportPortableMcpServers and inspectClientStatus filter servers and detected clients", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-export-status-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		const cont = getClientByType("continue");
+		gemini.addServer("fetch", { command: "uvx", args: ["mcp-server-fetch"] });
+		gemini.addServer("github", { command: "npx", args: ["-y", "github-mcp"] });
+		cont.addServer("postgres", { command: "npx", args: ["-y", "pg-mcp"] });
+
+		const filteredSnap = exportClientConfigs(undefined, { servers: ["github", "postgres"] });
+		assert.equal(filteredSnap.serverCount, 2);
+		assert.equal(filteredSnap.clients["gemini-cli"]?.fetch, undefined);
+		assert.ok(filteredSnap.clients["gemini-cli"]?.github);
+		assert.ok(filteredSnap.clients.continue?.postgres);
+
+		const portable = exportPortableMcpServers(undefined, { servers: ["fetch", "postgres"] });
+		assert.equal(portable.serverCount, 2);
+		assert.deepEqual(Object.keys(portable.mcpServers).sort(), ["fetch", "postgres"]);
+		assert.deepEqual(portable.clients.sort(), ["continue", "gemini-cli"]);
+
+		const detectedOnly = inspectClientStatus(undefined, { onlyDetected: true });
+		assert.deepEqual(detectedOnly.map((e) => e.client).sort(), ["continue", "gemini-cli"]);
+
+		const serverOnly = inspectClientStatus(undefined, { server: "postgres" });
+		assert.equal(serverOnly.length, 1);
+		assert.equal(serverOnly[0]?.client, "continue");
+		assert.deepEqual(serverOnly[0]?.servers, ["postgres"]);
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;

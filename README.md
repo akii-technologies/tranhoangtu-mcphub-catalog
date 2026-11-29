@@ -47,7 +47,7 @@ npx mcphub list --tag search --source npm --verified
 npx mcphub info postgres
 
 # Inspect installed AI clients and configured servers
-npx mcphub status --json
+npx mcphub status --detected --server github --json
 
 # Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
 npx mcphub doctor --fix-hints --json
@@ -66,6 +66,7 @@ npx mcphub sync --from cursor --to opencode --server github,fetch --prune
 
 # Export & import portable server snapshots or standard mcpServers JSON files
 npx mcphub export -o mcphub-snapshot.json
+npx mcphub export --format mcp-servers --server github,fetch -o mcp-servers.json
 npx mcphub import mcp-servers.json --dry-run --json
 npx mcphub import mcphub-snapshot.json --overwrite --json
 

@@ -4,9 +4,20 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
-import { exportClientConfigs } from "../core/config-portability.js";
+import { exportClientConfigs, exportPortableMcpServers } from "../core/config-portability.js";
 
 const VALID_CLIENTS = getValidClientTypes();
+const VALID_FORMATS = ["snapshot", "mcp-servers"] as const;
+type ExportFormat = (typeof VALID_FORMATS)[number];
+
+function failExport(msg: string, asJson: boolean): never {
+	if (asJson) {
+		console.log(JSON.stringify({ error: msg }, null, 2));
+	} else {
+		console.error(`${pc.red("✗")} ${msg}`);
+	}
+	process.exit(1);
+}
 
 export const exportCommand = defineCommand({
 	meta: {
@@ -18,6 +29,15 @@ export const exportCommand = defineCommand({
 		client: {
 			type: "string",
 			description: `Export only one AI client (${VALID_CLIENTS.join(", ")})`,
+		},
+		server: {
+			type: "string",
+			description: "Comma-separated list of server names to include in export",
+		},
+		format: {
+			type: "string",
+			description: "Export format: snapshot (default) or mcp-servers (.mcp.json)",
+			default: "snapshot",
 		},
 		output: {
 			type: "string",
@@ -31,25 +51,55 @@ export const exportCommand = defineCommand({
 		},
 	},
 	async run({ args }) {
+		const asJson = Boolean(args.json);
 		const client = args.client as ClientType | undefined;
 		if (client && !VALID_CLIENTS.includes(client)) {
-			const msg = `Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`;
-			if (args.json) {
-				console.log(JSON.stringify({ error: msg }, null, 2));
-			} else {
-				console.error(`${pc.red("✗")} ${msg}`);
-			}
-			process.exit(1);
+			failExport(`Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`, asJson);
 		}
 
-		const snapshot = exportClientConfigs(client);
-		const serialized = `${JSON.stringify(snapshot, null, args.json ? 0 : 2)}\n`;
+		const format = (args.format ?? "snapshot") as ExportFormat;
+		if (!VALID_FORMATS.includes(format)) {
+			failExport(`Unknown format "${format}". Valid options: ${VALID_FORMATS.join(", ")}`, asJson);
+		}
+
+		const rawServers = typeof args.server === "string" ? args.server : "";
+		const servers = rawServers
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean);
+		const opts = servers.length > 0 ? { servers } : {};
+
+		if (format === "mcp-servers") {
+			const portable = exportPortableMcpServers(client, opts);
+			const payload = { mcpServers: portable.mcpServers };
+			const serialized = `${JSON.stringify(payload, null, asJson ? 0 : 2)}\n`;
+
+			if (args.output) {
+				const targetPath = path.resolve(args.output);
+				fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+				fs.writeFileSync(targetPath, serialized, "utf-8");
+				if (asJson) {
+					console.log(serialized.trim());
+				} else {
+					console.log(
+						`\n${pc.green("✓")} Exported ${pc.bold(String(portable.serverCount))} servers (mcpServers format) to ${pc.cyan(targetPath)}\n`,
+					);
+				}
+				return;
+			}
+
+			process.stdout.write(serialized);
+			return;
+		}
+
+		const snapshot = exportClientConfigs(client, opts);
+		const serialized = `${JSON.stringify(snapshot, null, asJson ? 0 : 2)}\n`;
 
 		if (args.output) {
 			const targetPath = path.resolve(args.output);
 			fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 			fs.writeFileSync(targetPath, serialized, "utf-8");
-			if (args.json) {
+			if (asJson) {
 				console.log(serialized.trim());
 			} else {
 				console.log(

@@ -41,15 +41,33 @@ function isValidServerEntry(value: unknown): value is ServerEntry {
 	return hasCommand || hasUrl;
 }
 
+export interface ExportOptions {
+	servers?: string[];
+}
+
+export interface PortableMcpServersSnapshot {
+	mcpServers: Record<string, ServerEntry>;
+	serverCount: number;
+	clients: ClientType[];
+}
+
 /**
  * Exports configured MCP server definitions across all detected AI clients
  * (or one explicitly requested client) into a portable versioned JSON snapshot.
  */
-export function exportClientConfigs(clientFilter?: ClientType): ConfigSnapshot {
+export function exportClientConfigs(
+	clientFilter?: ClientType,
+	options: ExportOptions = {},
+): ConfigSnapshot {
 	const validTypes = new Set(getValidClientTypes());
 	if (clientFilter && !validTypes.has(clientFilter)) {
 		throw new Error(`Unknown client type "${clientFilter}".`);
 	}
+
+	const serverAllow =
+		options.servers && options.servers.length > 0
+			? new Set(options.servers.map((s) => s.trim()).filter(Boolean))
+			: null;
 
 	const targetTypes = clientFilter
 		? [clientFilter]
@@ -59,9 +77,14 @@ export function exportClientConfigs(clientFilter?: ClientType): ConfigSnapshot {
 	let serverCount = 0;
 
 	for (const type of targetTypes) {
-		const servers = getClientByType(type).listServers();
+		const rawServers = getClientByType(type).listServers();
+		const servers: Record<string, ServerEntry> = {};
+		for (const [name, entry] of Object.entries(rawServers)) {
+			if (serverAllow && !serverAllow.has(name)) continue;
+			servers[name] = entry;
+		}
 		const names = Object.keys(servers);
-		if (names.length > 0 || clientFilter) {
+		if (names.length > 0 || (clientFilter && !serverAllow)) {
 			clients[type] = servers;
 			serverCount += names.length;
 		}
@@ -72,6 +95,38 @@ export function exportClientConfigs(clientFilter?: ClientType): ConfigSnapshot {
 		exportedAt: new Date().toISOString(),
 		clients,
 		serverCount,
+	};
+}
+
+/**
+ * Exports configured MCP servers flattened into standard `.mcp.json` `{ mcpServers }` format.
+ */
+export function exportPortableMcpServers(
+	clientFilter?: ClientType,
+	options: ExportOptions = {},
+): PortableMcpServersSnapshot {
+	const snapshot = exportClientConfigs(clientFilter, options);
+	const mcpServers: Record<string, ServerEntry> = {};
+	const clients: ClientType[] = [];
+
+	for (const type of Object.keys(snapshot.clients) as ClientType[]) {
+		const clientMap = snapshot.clients[type];
+		if (!clientMap) continue;
+		const names = Object.keys(clientMap);
+		if (names.length > 0) {
+			clients.push(type);
+		}
+		for (const [name, entry] of Object.entries(clientMap)) {
+			if (!Object.hasOwn(mcpServers, name)) {
+				mcpServers[name] = entry;
+			}
+		}
+	}
+
+	return {
+		mcpServers,
+		serverCount: Object.keys(mcpServers).length,
+		clients,
 	};
 }
 
