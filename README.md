@@ -42,15 +42,20 @@ npx mcphub status --json
 # Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
 npx mcphub doctor --json
 
+# Sync configured MCP servers from one client to all other detected clients (or --to <client>)
+npx mcphub sync --from cursor --dry-run
+npx mcphub sync --from cursor --to opencode
+
 # Remove a server from AI clients
 npx mcphub uninstall filesystem
 
 # Machine-readable JSON output for scripts
 npx mcphub list --json
 npx mcphub search database --json
+npx mcphub bundle list --json
 
-# Show bundle contents before installing
-npx mcphub bundle show devops
+# Show bundle contents before installing (or as JSON)
+npx mcphub bundle show devops --json
 ```
 
 ## Available Bundles

@@ -6,6 +6,7 @@ import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
 import { runDoctor } from "../src/commands/doctor-command.js";
+import { syncClientServers } from "../src/core/client-syncer.js";
 import { installDirect } from "../src/core/direct-installer.js";
 import { uninstallDirect } from "../src/core/direct-uninstaller.js";
 import { findBundle, findServer, resolveBundleServers, searchServers } from "../src/core/registry-loader.js";
@@ -185,7 +186,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.3.0");
+	assert.equal(APP_VERSION, "0.4.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -276,6 +277,64 @@ test("runDoctor detects healthy executables, missing binaries, bad URLs, and pla
 		else process.env["HOME"] = prevHome;
 		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
 		else process.env["USERPROFILE"] = prevUserProfile;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("syncClientServers copies servers across clients with dry-run and overwrite control", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-sync-"));
+	const prevHome = process.env["HOME"];
+	const prevUserProfile = process.env["USERPROFILE"];
+	const prevAppData = process.env["APPDATA"];
+	const prevXdg = process.env["XDG_CONFIG_HOME"];
+	process.env["HOME"] = tmpHome;
+	process.env["USERPROFILE"] = tmpHome;
+	process.env["APPDATA"] = path.join(tmpHome, "AppData");
+	process.env["XDG_CONFIG_HOME"] = path.join(tmpHome, ".config");
+
+	try {
+		const source = getClientByType("gemini-cli");
+		const target = getClientByType("opencode");
+
+		source.addServer("agent-qa", { command: "npx", args: ["-y", "agent-qa"] });
+		source.addServer("deeplead", { command: "npx", args: ["-y", "deeplead"] });
+		target.addServer("deeplead", { command: "node", args: ["custom-deeplead.js"] });
+
+		assert.throws(
+			() => syncClientServers({ from: "gemini-cli", to: "gemini-cli" }),
+			/cannot be the same/,
+		);
+
+		const preview = syncClientServers({ from: "gemini-cli", dryRun: true });
+		assert.equal(preview.sourceServerCount, 2);
+		assert.equal(preview.targets.length, 1);
+		assert.deepEqual(preview.targets[0]?.synced, ["agent-qa"]);
+		assert.deepEqual(preview.targets[0]?.skipped, ["deeplead"]);
+		assert.equal(target.listServers()["agent-qa"], undefined);
+
+		const applied = syncClientServers({ from: "gemini-cli", to: "opencode" });
+		assert.deepEqual(applied.targets[0]?.synced, ["agent-qa"]);
+		assert.deepEqual(applied.targets[0]?.skipped, ["deeplead"]);
+		assert.deepEqual(target.listServers()["deeplead"]?.command, "node");
+		assert.deepEqual(target.listServers()["agent-qa"]?.command, "npx");
+
+		const overwritten = syncClientServers({
+			from: "gemini-cli",
+			to: "opencode",
+			overwrite: true,
+		});
+		assert.deepEqual(overwritten.targets[0]?.synced, ["agent-qa", "deeplead"]);
+		assert.deepEqual(overwritten.targets[0]?.skipped, []);
+		assert.deepEqual(target.listServers()["deeplead"]?.command, "npx");
+	} finally {
+		if (prevHome === undefined) delete process.env["HOME"];
+		else process.env["HOME"] = prevHome;
+		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
+		else process.env["USERPROFILE"] = prevUserProfile;
+		if (prevAppData === undefined) delete process.env["APPDATA"];
+		else process.env["APPDATA"] = prevAppData;
+		if (prevXdg === undefined) delete process.env["XDG_CONFIG_HOME"];
+		else process.env["XDG_CONFIG_HOME"] = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });

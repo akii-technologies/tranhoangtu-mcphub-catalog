@@ -21,8 +21,28 @@ const VALID_CLIENTS = getValidClientTypes();
 
 const listCmd = defineCommand({
 	meta: { name: "list", description: "List all available bundles" },
-	async run() {
+	args: {
+		json: {
+			type: "boolean",
+			description: "Output results as JSON",
+			default: false,
+		},
+	},
+	async run({ args }) {
 		const bundles = listAllBundles();
+		if (args.json) {
+			console.log(
+				JSON.stringify(
+					{
+						total: bundles.length,
+						bundles,
+					},
+					null,
+					2,
+				),
+			);
+			return;
+		}
 		if (bundles.length === 0) {
 			console.log(pc.dim("  No bundles available."));
 			return;
@@ -47,6 +67,11 @@ const showCmd = defineCommand({
 			description: "Bundle name",
 			required: true,
 		},
+		json: {
+			type: "boolean",
+			description: "Output results as JSON",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const bundle = findBundle(args.name);
@@ -57,6 +82,22 @@ const showCmd = defineCommand({
 		}
 
 		const servers = resolveBundleServers(bundle);
+		if (args.json) {
+			const resolvedNames = new Set(servers.map((s) => s.name));
+			console.log(
+				JSON.stringify(
+					{
+						...bundle,
+						resolvedServers: servers,
+						unresolvedServers: bundle.servers.filter((id) => !resolvedNames.has(id)),
+					},
+					null,
+					2,
+				),
+			);
+			return;
+		}
+
 		console.log(`\n${pc.bold(pc.cyan(bundle.name))} — ${bundle.description}\n`);
 		console.log(`  ${pc.bold("Servers")} (${servers.length}):\n`);
 
