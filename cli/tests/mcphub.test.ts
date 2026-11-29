@@ -22,7 +22,7 @@ import {
 } from "../src/commands/doctor-command.js";
 import { isEmptyExport } from "../src/commands/export-command.js";
 import { filterImportSnapshot } from "../src/commands/import-command.js";
-import { buildMcpServerSnippet } from "../src/commands/info-command.js";
+import { buildEnvTemplate, buildMcpServerSnippet } from "../src/commands/info-command.js";
 import {
 	applyServerEnv,
 	parseClientFilter,
@@ -243,7 +243,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.23.0");
+	assert.equal(APP_VERSION, "0.24.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1353,4 +1353,47 @@ test("parseCsvFilter, multi-tag/source filterServers, and shouldFailEmptySearch 
 	assert.equal(shouldFailEmptySearch(0, true), true);
 	assert.equal(shouldFailEmptySearch(2, true), false);
 	assert.equal(shouldFailEmptySearch(0, false), false);
+});
+
+test("buildEnvTemplate formats sorted .env lines and handles servers without env", () => {
+	const withEnv = buildEnvTemplate({
+		name: "postgres",
+		description: "Postgres MCP",
+		package: "@modelcontextprotocol/server-postgres",
+		source: "npm",
+		category: "database",
+		tags: ["sql"],
+		author: "MCP",
+		verified: true,
+		config: {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-postgres"],
+			env: {
+				PGUSER: "readonly",
+				DATABASE_URL: "postgresql://localhost:5432/app",
+			},
+		},
+	});
+	assert.equal(
+		withEnv,
+		[
+			"# .env template for postgres (@modelcontextprotocol/server-postgres)",
+			"DATABASE_URL=postgresql://localhost:5432/app",
+			"PGUSER=readonly",
+			"",
+		].join("\n"),
+	);
+
+	const noEnv = buildEnvTemplate({
+		name: "fetch",
+		description: "Fetch MCP",
+		package: "mcp-server-fetch",
+		source: "pypi",
+		category: "web",
+		tags: [],
+		author: "MCP",
+		verified: true,
+		config: { command: "uvx", args: ["mcp-server-fetch"] },
+	});
+	assert.equal(noEnv, "# No environment variables required for fetch\n");
 });

@@ -17,6 +17,21 @@ export function buildMcpServerSnippet(server: RegistryServer): {
 	};
 }
 
+/**
+ * Builds a `.env` template containing every environment variable required by one server.
+ */
+export function buildEnvTemplate(server: RegistryServer): string {
+	const entries = Object.entries(server.config.env ?? {}).sort(([a], [b]) => a.localeCompare(b));
+	if (entries.length === 0) {
+		return `# No environment variables required for ${server.name}\n`;
+	}
+	const lines = [
+		`# .env template for ${server.name} (${server.package})`,
+		...entries.map(([key, value]) => `${key}=${value}`),
+	];
+	return `${lines.join("\n")}\n`;
+}
+
 export const infoCommand = defineCommand({
 	meta: {
 		name: "info",
@@ -33,6 +48,11 @@ export const infoCommand = defineCommand({
 			description: "Output ready-to-paste .mcp.json snippet for this server",
 			default: false,
 		},
+		"env-template": {
+			type: "boolean",
+			description: "Output a .env template for required environment variables",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
@@ -41,6 +61,9 @@ export const infoCommand = defineCommand({
 	run({ args }) {
 		const name = args.server as string;
 		const asMcpConfig = Boolean(args["mcp-config"] ?? (args as Record<string, unknown>).mcpConfig);
+		const asEnvTemplate = Boolean(
+			args["env-template"] ?? (args as Record<string, unknown>).envTemplate,
+		);
 		const server = findServer(name);
 
 		if (!server) {
@@ -56,6 +79,28 @@ export const infoCommand = defineCommand({
 
 		if (asMcpConfig) {
 			console.log(JSON.stringify(buildMcpServerSnippet(server), null, 2));
+			return;
+		}
+
+		if (asEnvTemplate) {
+			const env = server.config.env ?? {};
+			const template = buildEnvTemplate(server);
+			if (args.json) {
+				console.log(
+					JSON.stringify(
+						{
+							server: server.name,
+							env,
+							keys: Object.keys(env).sort(),
+							template,
+						},
+						null,
+						2,
+					),
+				);
+			} else {
+				process.stdout.write(template);
+			}
 			return;
 		}
 
