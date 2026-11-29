@@ -19,7 +19,12 @@ import {
 import { isEmptyExport } from "../src/commands/export-command.js";
 import { filterImportSnapshot } from "../src/commands/import-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
-import { shouldDelegateToMcpman } from "../src/commands/install-command.js";
+import {
+	applyServerEnv,
+	parseClientFilter,
+	parseEnvOverrides,
+	shouldDelegateToMcpman,
+} from "../src/commands/install-command.js";
 import {
 	filterServers,
 	isNoEnvFlag,
@@ -232,7 +237,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.20.0");
+	assert.equal(APP_VERSION, "0.21.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1239,4 +1244,21 @@ test("isEmptyExport and filterImportSnapshot gate empty exports and subset snaps
 		clients: Record<string, Record<string, unknown>>;
 	};
 	assert.deepEqual(Object.keys(filteredFull.clients.cursor ?? {}), ["github"]);
+});
+
+test("parseClientFilter, parseEnvOverrides, and applyServerEnv handle multi-client and env overrides", () => {
+	const valid = getValidClientTypes();
+	assert.deepEqual(parseClientFilter(undefined, valid), []);
+	assert.deepEqual(parseClientFilter("cursor, vscode , cursor", valid), ["cursor", "vscode"]);
+	assert.throws(() => parseClientFilter("cursor,nonexistent", valid), /Unknown client/);
+
+	const envMap = parseEnvOverrides(["TOKEN=abc=123", "MODE=strict"]);
+	assert.deepEqual(envMap, { TOKEN: "abc=123", MODE: "strict" });
+	assert.throws(() => parseEnvOverrides("MISSING_EQUALS"), /Invalid --env/);
+	assert.throws(() => parseEnvOverrides("__proto__=bad"), /Invalid environment variable/);
+
+	const orig = { command: "npx", args: ["-y", "srv"], env: { MODE: "dev", EXISTING: "1" } };
+	const updated = applyServerEnv(orig, envMap);
+	assert.deepEqual(updated.env, { MODE: "strict", EXISTING: "1", TOKEN: "abc=123" });
+	assert.deepEqual(orig.env, { MODE: "dev", EXISTING: "1" });
 });

@@ -21,8 +21,9 @@ Setting up MCP servers means finding the right packages, figuring out config for
 ## Quick Start
 
 ```bash
-# Install a single server (preview planned writes, bypass mcpman with --direct, or emit JSON)
+# Install a single server (multi-client, --env KEY=VALUE overrides, --dry-run, --direct, or JSON)
 npx mcphub install filesystem
+npx mcphub install github --client cursor,vscode --env GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
 npx mcphub install filesystem --direct --dry-run --json
 
 # Install a bundle (multiple servers at once, or preview first)

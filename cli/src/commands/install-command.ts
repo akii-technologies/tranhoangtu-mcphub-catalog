@@ -1,13 +1,77 @@
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
-import type { ClientType } from "../clients/types.js";
-import { buildInstallPlan, installDirect } from "../core/direct-installer.js";
+import type { ClientType, ServerEntry } from "../clients/types.js";
+import {
+	buildInstallPlan,
+	findPlaceholderEnvVars,
+	installDirect,
+} from "../core/direct-installer.js";
 import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
 import { findServer } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
 
 const VALID_CLIENTS: ClientType[] = getValidClientTypes();
+const RESERVED_ENV_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function parseClientFilter(
+	raw: string | undefined,
+	validClients: readonly ClientType[],
+): ClientType[] {
+	if (!raw || raw.trim() === "") {
+		return [];
+	}
+	const valid = new Set(validClients);
+	const out: ClientType[] = [];
+	const seen = new Set<ClientType>();
+	for (const part of raw.split(",")) {
+		const candidate = part.trim() as ClientType;
+		if (!candidate) continue;
+		if (!valid.has(candidate)) {
+			throw new Error(`Unknown client: ${candidate}. Valid options: ${validClients.join(", ")}`);
+		}
+		if (!seen.has(candidate)) {
+			seen.add(candidate);
+			out.push(candidate);
+		}
+	}
+	return out;
+}
+
+export function parseEnvOverrides(raw: string | string[] | undefined): Record<string, string> {
+	if (raw === undefined) {
+		return {};
+	}
+	const items = Array.isArray(raw) ? raw : [raw];
+	const out: Record<string, string> = {};
+	for (const item of items) {
+		const eq = item.indexOf("=");
+		if (eq <= 0) {
+			throw new Error(`Invalid --env value "${item}". Expected KEY=VALUE.`);
+		}
+		const key = item.slice(0, eq).trim();
+		const value = item.slice(eq + 1);
+		if (!key || RESERVED_ENV_KEYS.has(key)) {
+			throw new Error(`Invalid environment variable key "${key}".`);
+		}
+		out[key] = value;
+	}
+	return out;
+}
+
+export function applyServerEnv(entry: ServerEntry, overrides: Record<string, string>): ServerEntry {
+	const keys = Object.keys(overrides);
+	if (keys.length === 0) {
+		return entry;
+	}
+	return {
+		...entry,
+		env: {
+			...(entry.env ?? {}),
+			...overrides,
+		},
+	};
+}
 
 /**
  * Determines whether install should delegate to mcpman instead of writing client configs directly.
@@ -34,8 +98,12 @@ export const installCommand = defineCommand({
 		},
 		client: {
 			type: "string",
-			description: `Target a specific client (${VALID_CLIENTS.join(", ")})`,
+			description: `Target client(s), comma-separated (${VALID_CLIENTS.join(", ")})`,
 			alias: "c",
+		},
+		env: {
+			type: "string",
+			description: "Override environment variable(s) as KEY=VALUE",
 		},
 		"dry-run": {
 			type: "boolean",
@@ -55,23 +123,35 @@ export const installCommand = defineCommand({
 	},
 	run({ args }) {
 		const serverName = args.server as string;
-		const targetClient = args.client as ClientType | undefined;
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
 		const direct = Boolean(args.direct);
 		const asJson = Boolean(args.json);
 
-		// Validate --client flag if provided
-		if (targetClient && !VALID_CLIENTS.includes(targetClient)) {
-			const msg = `Unknown client: ${targetClient}. Valid options: ${VALID_CLIENTS.join(", ")}`;
+		const failCli = (msg: string): never => {
 			if (asJson) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
-				logger.error(
-					`Unknown client: ${pc.bold(targetClient)}. Valid options: ${VALID_CLIENTS.join(", ")}`,
-				);
+				logger.error(msg);
 			}
 			process.exit(1);
+		};
+
+		let targetClients: ClientType[] = [];
+		try {
+			targetClients = parseClientFilter(args.client as string | undefined, VALID_CLIENTS);
+		} catch (err) {
+			failCli(err instanceof Error ? err.message : String(err));
 		}
+
+		let envOverrides: Record<string, string> = {};
+		try {
+			envOverrides = parseEnvOverrides(args.env as string | string[] | undefined);
+		} catch (err) {
+			failCli(err instanceof Error ? err.message : String(err));
+		}
+
+		const targetClient: ClientType | undefined =
+			targetClients.length === 1 ? targetClients[0] : undefined;
 
 		// Look up server in registry
 		const server = findServer(serverName);
@@ -86,8 +166,19 @@ export const installCommand = defineCommand({
 			return; // unreachable — narrows server to RegistryServer for TS
 		}
 
+		const resolvedConfig = applyServerEnv(server.config, envOverrides);
+
 		if (isDryRun) {
-			const plan = buildInstallPlan(server.name, server.config, targetClient);
+			const plan =
+				targetClients.length > 1
+					? {
+							serverName: server.name,
+							targetClients: targetClients.flatMap(
+								(c) => buildInstallPlan(server.name, resolvedConfig, c).targetClients,
+							),
+							placeholderEnvVars: findPlaceholderEnvVars(resolvedConfig),
+						}
+					: buildInstallPlan(server.name, resolvedConfig, targetClient);
 			if (asJson) {
 				console.log(
 					JSON.stringify(
@@ -129,7 +220,7 @@ export const installCommand = defineCommand({
 		// Delegate to mcpman if available and human output for all detected clients unless --direct
 		if (
 			shouldDelegateToMcpman({
-				targetClient,
+				targetClient: targetClients.length > 0 ? targetClients.join(",") : undefined,
 				asJson,
 				direct,
 				mcpmanInstalled: isMcpmanInstalled(),
@@ -141,22 +232,25 @@ export const installCommand = defineCommand({
 				logger.success(`Installed via mcpman: ${pc.bold(server.name)}`);
 			} else {
 				logger.error("mcpman install failed. Falling back to direct install…");
-				runDirectInstall(serverName, server, targetClient, asJson);
+				runDirectInstall(serverName, { config: resolvedConfig }, targetClients, asJson);
 			}
 			return;
 		}
 
-		runDirectInstall(serverName, server, targetClient, asJson);
+		runDirectInstall(serverName, { config: resolvedConfig }, targetClients, asJson);
 	},
 });
 
 function runDirectInstall(
 	serverName: string,
-	server: { config: import("../clients/types.js").ServerEntry },
-	targetClient: ClientType | undefined,
+	server: { config: ServerEntry },
+	targetClients: ClientType[],
 	asJson: boolean,
 ): void {
-	const results = installDirect(serverName, server.config, targetClient);
+	const results =
+		targetClients.length > 1
+			? targetClients.flatMap((c) => installDirect(serverName, server.config, c))
+			: installDirect(serverName, server.config, targetClients[0]);
 
 	if (asJson) {
 		console.log(
