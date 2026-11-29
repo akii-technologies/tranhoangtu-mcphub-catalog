@@ -4,12 +4,18 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
-import { inspectClientStatus } from "../src/commands/status-command.js";
 import { runDoctor } from "../src/commands/doctor-command.js";
+import { inspectClientStatus } from "../src/commands/status-command.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
+import { exportClientConfigs, importClientConfigs } from "../src/core/config-portability.js";
 import { installDirect } from "../src/core/direct-installer.js";
 import { uninstallDirect } from "../src/core/direct-uninstaller.js";
-import { findBundle, findServer, resolveBundleServers, searchServers } from "../src/core/registry-loader.js";
+import {
+	findBundle,
+	findServer,
+	resolveBundleServers,
+	searchServers,
+} from "../src/core/registry-loader.js";
 import { APP_VERSION, REGISTRY_REMOTE_URL } from "../src/utils/constants.js";
 
 test("supported client registry includes zed and gemini-cli", () => {
@@ -24,6 +30,7 @@ test("supported client registry includes zed and gemini-cli", () => {
 		"gemini-cli",
 		"roo-code",
 		"opencode",
+		"continue",
 	] as const) {
 		assert.ok(types.includes(expected), `missing client ${expected}`);
 	}
@@ -31,12 +38,12 @@ test("supported client registry includes zed and gemini-cli", () => {
 
 test("client handlers read/write expected config paths and root keys", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-test-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	const prevXdg = process.env["XDG_CONFIG_HOME"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
-	delete process.env["XDG_CONFIG_HOME"];
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
 
 	try {
 		const gemini = getClientByType("gemini-cli");
@@ -61,21 +68,21 @@ test("client handlers read/write expected config paths and root keys", () => {
 		gemini.removeServer("agent-qa");
 		assert.deepEqual(gemini.listServers(), {});
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
-		if (prevXdg !== undefined) process.env["XDG_CONFIG_HOME"] = prevXdg;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevXdg !== undefined) process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
 
 test("installDirect writes to targeted client and reports unknown client cleanly", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-direct-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
 
 	try {
 		const okResults = installDirect(
@@ -94,10 +101,10 @@ test("installDirect writes to targeted client and reports unknown client cleanly
 		assert.equal(badResults.length, 1);
 		assert.equal(badResults[0]?.success, false);
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
@@ -119,10 +126,10 @@ test("registry loader resolves newly contributed servers and bundles", () => {
 
 test("uninstallDirect removes installed server and reports missing server cleanly", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-uninstall-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
 
 	try {
 		const entry = { command: "npx", args: ["-y", "agent-qa", "mcp"] };
@@ -142,24 +149,24 @@ test("uninstallDirect removes installed server and reports missing server cleanl
 		assert.equal(badClient[0]?.removed, false);
 		assert.ok(badClient[0]?.error);
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
 
 test("inspectClientStatus reports detected clients and configured server names", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-status-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	const prevAppData = process.env["APPDATA"];
-	const prevXdg = process.env["XDG_CONFIG_HOME"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
-	process.env["APPDATA"] = path.join(tmpHome, "AppData");
-	delete process.env["XDG_CONFIG_HOME"];
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
 
 	try {
 		installDirect("deeplead", { command: "npx", args: ["-y", "deeplead"] }, "gemini-cli");
@@ -174,19 +181,19 @@ test("inspectClientStatus reports detected clients and configured server names",
 		assert.equal(cursorEntry?.detected, false);
 		assert.deepEqual(cursorEntry?.servers, []);
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
-		if (prevAppData === undefined) delete process.env["APPDATA"];
-		else process.env["APPDATA"] = prevAppData;
-		if (prevXdg !== undefined) process.env["XDG_CONFIG_HOME"] = prevXdg;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg !== undefined) process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.4.0");
+	assert.equal(APP_VERSION, "0.5.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -195,14 +202,14 @@ test("constants expose updated version and tranhoangtu-it remote registry URL", 
 
 test("RooCodeClient and OpenCodeClient read/write expected config formats", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-wave3-clients-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	const prevAppData = process.env["APPDATA"];
-	const prevXdg = process.env["XDG_CONFIG_HOME"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
-	process.env["APPDATA"] = path.join(tmpHome, "AppData");
-	process.env["XDG_CONFIG_HOME"] = path.join(tmpHome, ".config");
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
 
 	try {
 		const roo = getClientByType("roo-code");
@@ -231,24 +238,24 @@ test("RooCodeClient and OpenCodeClient read/write expected config formats", () =
 		opencode.removeServer("remote-srv");
 		assert.equal(opencode.listServers()["remote-srv"], undefined);
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
-		if (prevAppData === undefined) delete process.env["APPDATA"];
-		else process.env["APPDATA"] = prevAppData;
-		if (prevXdg === undefined) delete process.env["XDG_CONFIG_HOME"];
-		else process.env["XDG_CONFIG_HOME"] = prevXdg;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
 
 test("runDoctor detects healthy executables, missing binaries, bad URLs, and placeholder env vars", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-doctor-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
 
 	try {
 		const gemini = getClientByType("gemini-cli");
@@ -273,24 +280,24 @@ test("runDoctor detects healthy executables, missing binaries, bad URLs, and pla
 		assert.equal(byName.get("missing-bin")?.issues.length, 2);
 		assert.equal(byName.get("bad-url")?.status, "error");
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
 
 test("syncClientServers copies servers across clients with dry-run and overwrite control", () => {
 	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-sync-"));
-	const prevHome = process.env["HOME"];
-	const prevUserProfile = process.env["USERPROFILE"];
-	const prevAppData = process.env["APPDATA"];
-	const prevXdg = process.env["XDG_CONFIG_HOME"];
-	process.env["HOME"] = tmpHome;
-	process.env["USERPROFILE"] = tmpHome;
-	process.env["APPDATA"] = path.join(tmpHome, "AppData");
-	process.env["XDG_CONFIG_HOME"] = path.join(tmpHome, ".config");
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
 
 	try {
 		const source = getClientByType("gemini-cli");
@@ -315,7 +322,7 @@ test("syncClientServers copies servers across clients with dry-run and overwrite
 		const applied = syncClientServers({ from: "gemini-cli", to: "opencode" });
 		assert.deepEqual(applied.targets[0]?.synced, ["agent-qa"]);
 		assert.deepEqual(applied.targets[0]?.skipped, ["deeplead"]);
-		assert.deepEqual(target.listServers()["deeplead"]?.command, "node");
+		assert.deepEqual(target.listServers().deeplead?.command, "node");
 		assert.deepEqual(target.listServers()["agent-qa"]?.command, "npx");
 
 		const overwritten = syncClientServers({
@@ -325,16 +332,96 @@ test("syncClientServers copies servers across clients with dry-run and overwrite
 		});
 		assert.deepEqual(overwritten.targets[0]?.synced, ["agent-qa", "deeplead"]);
 		assert.deepEqual(overwritten.targets[0]?.skipped, []);
-		assert.deepEqual(target.listServers()["deeplead"]?.command, "npx");
+		assert.deepEqual(target.listServers().deeplead?.command, "npx");
 	} finally {
-		if (prevHome === undefined) delete process.env["HOME"];
-		else process.env["HOME"] = prevHome;
-		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
-		else process.env["USERPROFILE"] = prevUserProfile;
-		if (prevAppData === undefined) delete process.env["APPDATA"];
-		else process.env["APPDATA"] = prevAppData;
-		if (prevXdg === undefined) delete process.env["XDG_CONFIG_HOME"];
-		else process.env["XDG_CONFIG_HOME"] = prevXdg;
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("ContinueClient and config export/import preserve existing servers unless overwrite is set", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-portability-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+
+	try {
+		const cont = getClientByType("continue");
+		cont.addServer("postgres", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-postgres"],
+		});
+
+		const rawContinue = JSON.parse(
+			fs.readFileSync(path.join(tmpHome, ".continue", "config.json"), "utf-8"),
+		);
+		assert.equal(rawContinue.mcpServers.postgres.command, "npx");
+
+		const snapshot = exportClientConfigs("continue");
+		assert.equal(snapshot.schemaVersion, 1);
+		assert.equal(snapshot.serverCount, 1);
+		assert.equal(snapshot.clients.continue?.postgres?.command, "npx");
+
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("postgres", { command: "node", args: ["local-pg.js"] });
+
+		const dry = importClientConfigs(
+			{
+				schemaVersion: 1,
+				exportedAt: snapshot.exportedAt,
+				clients: {
+					"gemini-cli": {
+						postgres: { command: "npx", args: ["-y", "pg"] },
+						github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+					},
+				},
+			},
+			{ dryRun: true },
+		);
+		assert.equal(dry.totalImported, 1);
+		assert.equal(dry.totalSkipped, 1);
+		assert.equal(gemini.listServers().github, undefined);
+
+		const applied = importClientConfigs(
+			{
+				schemaVersion: 1,
+				exportedAt: snapshot.exportedAt,
+				clients: {
+					"gemini-cli": {
+						postgres: { command: "npx", args: ["-y", "pg"] },
+						github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+					},
+				},
+			},
+			{ overwrite: true },
+		);
+		assert.equal(applied.totalImported, 2);
+		assert.equal(applied.totalSkipped, 0);
+		assert.equal(gemini.listServers().postgres?.command, "npx");
+		assert.equal(gemini.listServers().github?.command, "npx");
+
+		assert.throws(
+			() =>
+				importClientConfigs(
+					JSON.parse(
+						'{"schemaVersion":1,"clients":{"gemini-cli":{"__proto__":{"command":"bad"}}}}',
+					),
+				),
+			/invalid server name/,
+		);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
