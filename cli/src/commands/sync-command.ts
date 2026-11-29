@@ -21,7 +21,11 @@ export const syncCommand = defineCommand({
 			type: "string",
 			description: `Target client (${VALID_CLIENTS.join(", ")}); defaults to all other detected clients`,
 		},
-		dryRun: {
+		server: {
+			type: "string",
+			description: "Comma-separated list of server names to sync from source",
+		},
+		"dry-run": {
 			type: "boolean",
 			description: "Preview servers that would be copied without writing config files",
 			default: false,
@@ -31,6 +35,11 @@ export const syncCommand = defineCommand({
 			description: "Overwrite existing server entries on target clients",
 			default: false,
 		},
+		prune: {
+			type: "boolean",
+			description: "Remove target servers that are absent from the source client",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -38,20 +47,31 @@ export const syncCommand = defineCommand({
 		},
 	},
 	async run({ args }) {
+		const isJson = Boolean(args.json);
+		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+		const rawServers = typeof args.server === "string" ? args.server : "";
+		const servers = rawServers
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean);
+
+		const fail = (message: string): never => {
+			if (isJson) {
+				console.log(JSON.stringify({ error: message }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${message}`);
+			}
+			return process.exit(1);
+		};
+
 		const from = args.from as ClientType;
 		if (!VALID_CLIENTS.includes(from)) {
-			console.error(
-				`${pc.red("✗")} Unknown source client "${from}". Valid options: ${VALID_CLIENTS.join(", ")}`,
-			);
-			process.exit(1);
+			fail(`Unknown source client "${from}". Valid options: ${VALID_CLIENTS.join(", ")}`);
 		}
 
 		const to = args.to as ClientType | undefined;
 		if (to && !VALID_CLIENTS.includes(to)) {
-			console.error(
-				`${pc.red("✗")} Unknown target client "${to}". Valid options: ${VALID_CLIENTS.join(", ")}`,
-			);
-			process.exit(1);
+			fail(`Unknown target client "${to}". Valid options: ${VALID_CLIENTS.join(", ")}`);
 		}
 
 		let report: ReturnType<typeof syncClientServers>;
@@ -59,15 +79,16 @@ export const syncCommand = defineCommand({
 			report = syncClientServers({
 				from,
 				to,
-				dryRun: Boolean(args.dryRun),
+				dryRun: isDryRun,
 				overwrite: Boolean(args.overwrite),
+				prune: Boolean(args.prune),
+				servers: servers.length > 0 ? servers : undefined,
 			});
 		} catch (err) {
-			console.error(`${pc.red("✗")} ${err instanceof Error ? err.message : String(err)}`);
-			process.exit(1);
+			return fail(err instanceof Error ? err.message : String(err));
 		}
 
-		if (args.json) {
+		if (isJson) {
 			console.log(JSON.stringify(report, null, 2));
 			return;
 		}
@@ -87,11 +108,18 @@ export const syncCommand = defineCommand({
 		}
 
 		for (const target of report.targets) {
+			const pruneNote =
+				report.prune || target.pruned.length > 0
+					? `, ${pc.red(`${target.pruned.length} ${report.dryRun ? "would prune" : "pruned"}`)}`
+					: "";
 			console.log(
-				`  ${pc.bold(target.displayName)} ${pc.dim(`(${target.client})`)}: ${pc.green(`${target.synced.length} ${report.dryRun ? "would sync" : "synced"}`)}, ${pc.dim(`${target.skipped.length} skipped`)}`,
+				`  ${pc.bold(target.displayName)} ${pc.dim(`(${target.client})`)}: ${pc.green(`${target.synced.length} ${report.dryRun ? "would sync" : "synced"}`)}, ${pc.dim(`${target.skipped.length} skipped`)}${pruneNote}`,
 			);
 			if (target.synced.length > 0) {
 				console.log(`    ${pc.green("+")} ${target.synced.join(", ")}`);
+			}
+			if (target.pruned.length > 0) {
+				console.log(`    ${pc.red("-")} ${target.pruned.join(", ")}`);
 			}
 		}
 		console.log();

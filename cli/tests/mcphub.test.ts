@@ -9,7 +9,7 @@ import { summarizeCategories } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { filterServers } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
-import { diffClientConfigs } from "../src/core/client-differ.js";
+import { diffClientConfigs, hasClientDiff } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import { exportClientConfigs, importClientConfigs } from "../src/core/config-portability.js";
 import {
@@ -201,7 +201,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.10.0");
+	assert.equal(APP_VERSION, "0.11.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -737,6 +737,77 @@ test("importClientConfigs supports flat mcpServers format across detected or tar
 			command: "uvx",
 			args: ["mcp-server-fetch"],
 		});
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("syncClientServers supports server allowlist and prune while hasClientDiff tracks convergence", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-sync-prune-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const source = getClientByType("gemini-cli");
+		const target = getClientByType("continue");
+
+		source.addServer("fetch", { command: "uvx", args: ["mcp-server-fetch"] });
+		source.addServer("github", { command: "npx", args: ["-y", "github-mcp"] });
+		target.addServer("legacy", { command: "node", args: ["legacy.js"] });
+
+		const initialDiff = diffClientConfigs("gemini-cli", "continue");
+		assert.equal(hasClientDiff(initialDiff), true);
+
+		const selectiveDry = syncClientServers({
+			from: "gemini-cli",
+			to: "continue",
+			servers: ["fetch"],
+			prune: true,
+			dryRun: true,
+		});
+		assert.equal(selectiveDry.sourceServerCount, 1);
+		assert.deepEqual(selectiveDry.targets[0]?.synced, ["fetch"]);
+		assert.deepEqual(selectiveDry.targets[0]?.pruned, ["legacy"]);
+		assert.ok(target.listServers().legacy);
+		assert.equal(target.listServers().fetch, undefined);
+
+		const selectiveApply = syncClientServers({
+			from: "gemini-cli",
+			to: "continue",
+			servers: ["fetch"],
+			dryRun: false,
+		});
+		assert.deepEqual(selectiveApply.targets[0]?.synced, ["fetch"]);
+		assert.equal(target.listServers().github, undefined);
+		assert.ok(target.listServers().legacy);
+
+		const fullPruned = syncClientServers({
+			from: "gemini-cli",
+			to: "continue",
+			overwrite: true,
+			prune: true,
+			dryRun: false,
+		});
+		assert.deepEqual(fullPruned.targets[0]?.synced, ["fetch", "github"]);
+		assert.deepEqual(fullPruned.targets[0]?.pruned, ["legacy"]);
+		assert.equal(target.listServers().legacy, undefined);
+
+		const convergedDiff = diffClientConfigs("gemini-cli", "continue");
+		assert.equal(hasClientDiff(convergedDiff), false);
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;

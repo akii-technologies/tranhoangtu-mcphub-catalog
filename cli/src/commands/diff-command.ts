@@ -2,7 +2,7 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
-import { diffClientConfigs } from "../core/client-differ.js";
+import { diffClientConfigs, hasClientDiff } from "../core/client-differ.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -22,6 +22,11 @@ export const diffCommand = defineCommand({
 			description: `Right client (${VALID_CLIENTS.join(", ")})`,
 			required: true,
 		},
+		"exit-code": {
+			type: "boolean",
+			description: "Exit with code 2 when configuration differences are detected",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output diff report as JSON",
@@ -29,6 +34,8 @@ export const diffCommand = defineCommand({
 		},
 	},
 	run({ args }) {
+		const isJson = Boolean(args.json);
+		const useExitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
 		const left = args.left as ClientType;
 		const right = args.right as ClientType;
 
@@ -36,12 +43,22 @@ export const diffCommand = defineCommand({
 		try {
 			report = diffClientConfigs(left, right);
 		} catch (err) {
-			console.error(`${pc.red("✗")} ${err instanceof Error ? err.message : String(err)}`);
+			const message = err instanceof Error ? err.message : String(err);
+			if (isJson) {
+				console.log(JSON.stringify({ error: message }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${message}`);
+			}
 			process.exit(1);
 		}
 
-		if (args.json) {
+		const drifted = hasClientDiff(report);
+
+		if (isJson) {
 			console.log(JSON.stringify(report, null, 2));
+			if (useExitCode && drifted) {
+				process.exit(2);
+			}
 			return;
 		}
 
@@ -61,5 +78,9 @@ export const diffCommand = defineCommand({
 			console.log(`    ${item.name} [${item.fields.join(", ")}]`);
 		}
 		console.log(`  ${pc.dim(`= Identical (${report.identical.length})`)}\n`);
+
+		if (useExitCode && drifted) {
+			process.exit(2);
+		}
 	},
 });

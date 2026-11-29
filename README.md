@@ -58,11 +58,11 @@ npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
 
 # Diff configured MCP servers between any two AI clients
 npx mcphub diff --left cursor --right vscode
-npx mcphub diff --left cursor --right vscode --json
+npx mcphub diff --left cursor --right vscode --json --exit-code
 
 # Sync configured MCP servers from one client to all other detected clients (or --to <client>)
 npx mcphub sync --from cursor --dry-run
-npx mcphub sync --from cursor --to opencode
+npx mcphub sync --from cursor --to opencode --server github,fetch --prune
 
 # Export & import portable server snapshots or standard mcpServers JSON files
 npx mcphub export -o mcphub-snapshot.json

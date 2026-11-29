@@ -6,6 +6,7 @@ export interface SyncClientTargetResult {
 	displayName: string;
 	synced: string[];
 	skipped: string[];
+	pruned: string[];
 }
 
 export interface SyncReport {
@@ -13,6 +14,7 @@ export interface SyncReport {
 	sourceServerCount: number;
 	dryRun: boolean;
 	overwrite: boolean;
+	prune: boolean;
 	targets: SyncClientTargetResult[];
 }
 
@@ -21,6 +23,8 @@ export interface SyncOptions {
 	to?: ClientType;
 	dryRun?: boolean;
 	overwrite?: boolean;
+	prune?: boolean;
+	servers?: string[];
 }
 
 /**
@@ -31,14 +35,28 @@ export interface SyncOptions {
 export function syncClientServers(options: SyncOptions): SyncReport {
 	const dryRun = options.dryRun ?? false;
 	const overwrite = options.overwrite ?? false;
+	const prune = options.prune ?? false;
+	const valid = new Set(getValidClientTypes());
 
+	if (!valid.has(options.from)) {
+		throw new Error(`Unknown source client "${options.from}".`);
+	}
+	if (options.to && !valid.has(options.to)) {
+		throw new Error(`Unknown target client "${options.to}".`);
+	}
 	if (options.to && options.to === options.from) {
 		throw new Error(`Source and target client cannot be the same ("${options.from}").`);
 	}
 
 	const fromHandler = getClientByType(options.from);
 	const sourceServers = fromHandler.listServers();
-	const sourceNames = Object.keys(sourceServers);
+	const allowList =
+		options.servers && options.servers.length > 0
+			? new Set(options.servers.map((name) => name.trim()).filter(Boolean))
+			: null;
+	const sourceNames = Object.keys(sourceServers)
+		.filter((name) => (allowList ? allowList.has(name) : true))
+		.sort();
 
 	const targetTypes: ClientType[] = options.to
 		? [options.to]
@@ -52,6 +70,7 @@ export function syncClientServers(options: SyncOptions): SyncReport {
 		const existing = targetHandler.listServers();
 		const synced: string[] = [];
 		const skipped: string[] = [];
+		const pruned: string[] = [];
 
 		for (const name of sourceNames) {
 			const entry = sourceServers[name];
@@ -66,11 +85,23 @@ export function syncClientServers(options: SyncOptions): SyncReport {
 			synced.push(name);
 		}
 
+		if (prune) {
+			for (const existingName of Object.keys(existing).sort()) {
+				if (!Object.hasOwn(sourceServers, existingName)) {
+					if (!dryRun) {
+						targetHandler.removeServer(existingName);
+					}
+					pruned.push(existingName);
+				}
+			}
+		}
+
 		targets.push({
 			client: clientType,
 			displayName: targetHandler.displayName,
 			synced,
 			skipped,
+			pruned,
 		});
 	}
 
@@ -79,6 +110,7 @@ export function syncClientServers(options: SyncOptions): SyncReport {
 		sourceServerCount: sourceNames.length,
 		dryRun,
 		overwrite,
+		prune,
 		targets,
 	};
 }

@@ -95,3 +95,10 @@ export function diffClientConfigs(left: ClientType, right: ClientType): ClientDi
 		identical,
 	};
 }
+
+/**
+ * Returns true when two clients differ in server set or server configuration.
+ */
+export function hasClientDiff(report: ClientDiffReport): boolean {
+	return report.onlyLeft.length > 0 || report.onlyRight.length > 0 || report.changed.length > 0;
+}
