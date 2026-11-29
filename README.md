@@ -21,11 +21,16 @@ Setting up MCP servers means finding the right packages, figuring out config for
 ## Quick Start
 
 ```bash
-# Install a single server
+# Install a single server (or preview planned writes / emit JSON)
 npx mcphub install filesystem
+npx mcphub install filesystem --dry-run --json
 
-# Install a bundle (multiple servers at once)
+# Install a bundle (multiple servers at once, or preview first)
 npx mcphub bundle install web-developer
+npx mcphub bundle install web-developer --dry-run
+
+# Remove a server (or preview removal first)
+npx mcphub uninstall filesystem --dry-run --json
 
 # Search servers
 npx mcphub search database

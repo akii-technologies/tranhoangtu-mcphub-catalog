@@ -10,8 +10,12 @@ import { inspectClientStatus } from "../src/commands/status-command.js";
 import { diffClientConfigs } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import { exportClientConfigs, importClientConfigs } from "../src/core/config-portability.js";
-import { installDirect } from "../src/core/direct-installer.js";
-import { uninstallDirect } from "../src/core/direct-uninstaller.js";
+import {
+	buildInstallPlan,
+	findPlaceholderEnvVars,
+	installDirect,
+} from "../src/core/direct-installer.js";
+import { buildUninstallPlan, uninstallDirect } from "../src/core/direct-uninstaller.js";
 import {
 	findBundle,
 	findServer,
@@ -195,7 +199,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.6.0");
+	assert.equal(APP_VERSION, "0.7.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -540,4 +544,58 @@ test("filterServers and doctor --fail-on threshold helpers filter and enforce po
 		),
 		true,
 	);
+});
+
+test("buildInstallPlan and buildUninstallPlan preview changes without writing files", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-dryrun-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+
+	try {
+		const geminiCfg = path.join(tmpHome, ".gemini", "settings.json");
+		const entry = {
+			command: "npx",
+			args: ["-y", "agent-qa"],
+			env: { API_TOKEN: "<YOUR_API_TOKEN>", MODE: "strict" },
+		};
+
+		const createPlan = buildInstallPlan("agent-qa", entry, "gemini-cli");
+		assert.equal(createPlan.serverName, "agent-qa");
+		assert.equal(createPlan.targetClients.length, 1);
+		assert.equal(createPlan.targetClients[0]?.action, "create");
+		assert.equal(createPlan.targetClients[0]?.detected, false);
+		assert.deepEqual(createPlan.placeholderEnvVars, ["API_TOKEN"]);
+		assert.equal(fs.existsSync(geminiCfg), false);
+
+		assert.deepEqual(findPlaceholderEnvVars({ command: "node", env: { EMPTY: "" } }), ["EMPTY"]);
+
+		// Now write an initial config and verify overwrite + uninstall dry-run leave disk untouched
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("agent-qa", { command: "npx", args: ["-y", "old-agent-qa"] });
+		const beforeContent = fs.readFileSync(geminiCfg, "utf-8");
+
+		const overwritePlan = buildInstallPlan("agent-qa", entry, "gemini-cli");
+		assert.equal(overwritePlan.targetClients[0]?.action, "overwrite");
+		assert.deepEqual(overwritePlan.targetClients[0]?.existingEntry, {
+			command: "npx",
+			args: ["-y", "old-agent-qa"],
+		});
+		assert.equal(fs.readFileSync(geminiCfg, "utf-8"), beforeContent);
+
+		const uninstallPlan = buildUninstallPlan("agent-qa", "gemini-cli");
+		assert.equal(uninstallPlan.length, 1);
+		assert.equal(uninstallPlan[0]?.action, "remove");
+		assert.equal(fs.readFileSync(geminiCfg, "utf-8"), beforeContent);
+
+		const missingPlan = buildUninstallPlan("never-installed", "gemini-cli");
+		assert.equal(missingPlan[0]?.action, "not_configured");
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

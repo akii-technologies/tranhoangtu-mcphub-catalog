@@ -6,16 +6,16 @@
 
 import { defineCommand } from "citty";
 import pc from "picocolors";
+import { getValidClientTypes } from "../clients/client-detector.js";
+import type { ClientType } from "../clients/types.js";
+import { buildInstallPlan, installDirect } from "../core/direct-installer.js";
+import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
 import {
 	findBundle,
 	findServer,
 	listAllBundles,
 	resolveBundleServers,
 } from "../core/registry-loader.js";
-import { installDirect } from "../core/direct-installer.js";
-import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
-import { getValidClientTypes } from "../clients/client-detector.js";
-import type { ClientType } from "../clients/types.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -50,9 +50,7 @@ const listCmd = defineCommand({
 
 		console.log(`\n${pc.bold("Available Bundles")} (${bundles.length})\n`);
 		for (const b of bundles) {
-			console.log(
-				`  ${pc.bold(pc.cyan(b.name))}  ${pc.dim(`(${b.servers.length} servers)`)}`,
-			);
+			console.log(`  ${pc.bold(pc.cyan(b.name))}  ${pc.dim(`(${b.servers.length} servers)`)}`);
 			console.log(`    ${b.description}`);
 		}
 		console.log();
@@ -112,7 +110,7 @@ const showCmd = defineCommand({
 			const env = s.config.env ?? {};
 			for (const key of Object.keys(env)) {
 				if (!envVars.has(key)) envVars.set(key, []);
-				envVars.get(key)!.push(s.name);
+				envVars.get(key)?.push(s.name);
 			}
 		}
 		if (envVars.size > 0) {
@@ -142,19 +140,40 @@ const installCmd = defineCommand({
 			type: "string",
 			description: "Comma-separated server names to skip",
 		},
+		"dry-run": {
+			type: "boolean",
+			description: "Preview planned config changes without writing files",
+			default: false,
+		},
+		json: {
+			type: "boolean",
+			description: "Output results as JSON",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const targetClient = args.client as ClientType | undefined;
+		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+		const asJson = Boolean(args.json);
+
 		if (targetClient && !VALID_CLIENTS.includes(targetClient)) {
-			console.error(
-				`${pc.red("✗")} Unknown client "${targetClient}". Valid options: ${VALID_CLIENTS.join(", ")}`,
-			);
+			const msg = `Unknown client "${targetClient}". Valid options: ${VALID_CLIENTS.join(", ")}`;
+			if (asJson) {
+				console.log(JSON.stringify({ error: msg }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${msg}`);
+			}
 			process.exit(1);
 		}
 
 		const bundle = findBundle(args.name);
 		if (!bundle) {
-			console.error(`${pc.red("✗")} Bundle "${args.name}" not found.`);
+			const msg = `Bundle "${args.name}" not found.`;
+			if (asJson) {
+				console.log(JSON.stringify({ error: msg }, null, 2));
+			} else {
+				console.error(`${pc.red("✗")} ${msg}`);
+			}
 			process.exit(1);
 		}
 
@@ -163,9 +182,57 @@ const installCmd = defineCommand({
 		);
 
 		const serverNames = bundle.servers.filter((s) => !excludeSet.has(s));
-		console.log(
-			`\n${pc.bold("Installing bundle:")} ${pc.cyan(bundle.name)} (${serverNames.length} servers)\n`,
-		);
+
+		if (isDryRun) {
+			const plans = serverNames.map((name) => {
+				const server = findServer(name);
+				if (!server) {
+					return { name, found: false as const, error: "Not found in registry" };
+				}
+				return {
+					name,
+					found: true as const,
+					...buildInstallPlan(name, server.config, targetClient),
+				};
+			});
+			if (asJson) {
+				console.log(
+					JSON.stringify(
+						{
+							dryRun: true,
+							bundle: bundle.name,
+							servers: plans,
+						},
+						null,
+						2,
+					),
+				);
+				return;
+			}
+
+			console.log(
+				`\n${pc.bold("[dry-run] Planned bundle install:")} ${pc.cyan(bundle.name)} (${serverNames.length} servers)\n`,
+			);
+			for (const p of plans) {
+				if (!p.found) {
+					console.log(`  ${pc.red("✗")} ${p.name}: ${pc.dim(p.error ?? "not found")}`);
+					continue;
+				}
+				const targets =
+					p.targetClients.length > 0
+						? p.targetClients.map((t) => `${t.clientType}:${t.action}`).join(", ")
+						: "no detected clients";
+				console.log(`  ${pc.cyan(p.name)} → ${targets}`);
+			}
+			console.log(pc.dim("\n  No config files were modified.\n"));
+			return;
+		}
+
+		if (!asJson) {
+			console.log(
+				`\n${pc.bold("Installing bundle:")} ${pc.cyan(bundle.name)} (${serverNames.length} servers)\n`,
+			);
+		}
 
 		const results: { name: string; ok: boolean; error?: string }[] = [];
 
@@ -176,10 +243,12 @@ const installCmd = defineCommand({
 				continue;
 			}
 
-			process.stdout.write(`  Installing ${pc.cyan(name)}... `);
+			if (!asJson) {
+				process.stdout.write(`  Installing ${pc.cyan(name)}... `);
+			}
 			try {
-				// Try mcpman first unless a specific client is targeted
-				const useMcpman = !targetClient && isMcpmanInstalled();
+				// Try mcpman first unless a specific client is targeted or JSON output is requested
+				const useMcpman = !targetClient && !asJson && isMcpmanInstalled();
 				let ok = false;
 				if (useMcpman) {
 					ok = delegateToMcpman(server.package);
@@ -189,16 +258,33 @@ const installCmd = defineCommand({
 					ok = installResults.length > 0 && installResults.some((r) => r.success);
 				}
 				if (ok) {
-					console.log(pc.green("✓"));
+					if (!asJson) console.log(pc.green("✓"));
 					results.push({ name, ok: true });
 				} else {
-					console.log(pc.red("✗"));
+					if (!asJson) console.log(pc.red("✗"));
 					results.push({ name, ok: false, error: "No clients installed or install failed" });
 				}
 			} catch (err) {
-				console.log(pc.red("✗"));
+				if (!asJson) console.log(pc.red("✗"));
 				results.push({ name, ok: false, error: String(err) });
 			}
+		}
+
+		if (asJson) {
+			console.log(
+				JSON.stringify(
+					{
+						dryRun: false,
+						bundle: bundle.name,
+						passed: results.filter((r) => r.ok).length,
+						failed: results.filter((r) => !r.ok).length,
+						results,
+					},
+					null,
+					2,
+				),
+			);
+			return;
 		}
 
 		// Summary
