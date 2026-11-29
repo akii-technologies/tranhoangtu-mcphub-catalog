@@ -21,9 +21,9 @@ Setting up MCP servers means finding the right packages, figuring out config for
 ## Quick Start
 
 ```bash
-# Install a single server (or preview planned writes / emit JSON)
+# Install a single server (preview planned writes, bypass mcpman with --direct, or emit JSON)
 npx mcphub install filesystem
-npx mcphub install filesystem --dry-run --json
+npx mcphub install filesystem --direct --dry-run --json
 
 # Install a bundle (multiple servers at once, or preview first)
 npx mcphub bundle install web-developer
@@ -60,8 +60,8 @@ npx mcphub doctor --server postgres --fail-on error
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
 npx mcphub bundle export web-developer --include github,fetch -o mcp-servers.json
 
-# Diff configured MCP servers between any two AI clients
-npx mcphub diff --left cursor --right vscode
+# Diff configured MCP servers between any two AI clients (filter by --server or hide identical with --only-changed)
+npx mcphub diff --left cursor --right vscode --server github,postgres --only-changed
 npx mcphub diff --left cursor --right vscode --json --exit-code
 
 # Sync configured MCP servers from one client to all other detected clients (or --to <client>)

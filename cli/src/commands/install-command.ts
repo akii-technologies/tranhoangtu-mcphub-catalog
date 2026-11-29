@@ -9,6 +9,18 @@ import { logger } from "../utils/logger.js";
 
 const VALID_CLIENTS: ClientType[] = getValidClientTypes();
 
+/**
+ * Determines whether install should delegate to mcpman instead of writing client configs directly.
+ */
+export function shouldDelegateToMcpman(opts: {
+	targetClient?: string;
+	asJson: boolean;
+	direct: boolean;
+	mcpmanInstalled: boolean;
+}): boolean {
+	return !opts.targetClient && !opts.asJson && !opts.direct && opts.mcpmanInstalled;
+}
+
 export const installCommand = defineCommand({
 	meta: {
 		name: "install",
@@ -30,6 +42,11 @@ export const installCommand = defineCommand({
 			description: "Preview planned client config changes without writing files",
 			default: false,
 		},
+		direct: {
+			type: "boolean",
+			description: "Write directly to detected AI client config files without delegating to mcpman",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -40,6 +57,7 @@ export const installCommand = defineCommand({
 		const serverName = args.server as string;
 		const targetClient = args.client as ClientType | undefined;
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+		const direct = Boolean(args.direct);
 		const asJson = Boolean(args.json);
 
 		// Validate --client flag if provided
@@ -108,8 +126,15 @@ export const installCommand = defineCommand({
 			logger.info(`Installing ${pc.bold(server.name)} (${server.package})…`);
 		}
 
-		// Delegate to mcpman if available and human output for all detected clients
-		if (!targetClient && !asJson && isMcpmanInstalled()) {
+		// Delegate to mcpman if available and human output for all detected clients unless --direct
+		if (
+			shouldDelegateToMcpman({
+				targetClient,
+				asJson,
+				direct,
+				mcpmanInstalled: isMcpmanInstalled(),
+			})
+		) {
 			logger.dim("  mcpman detected — delegating install…");
 			const ok = delegateToMcpman(server.package);
 			if (ok) {

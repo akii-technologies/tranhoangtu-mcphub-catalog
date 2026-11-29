@@ -12,10 +12,16 @@ import {
 } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
+import { shouldDelegateToMcpman } from "../src/commands/install-command.js";
 import { filterServers, isNoEnvFlag, parsePositiveLimit } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
-import { diffClientConfigs, hasClientDiff } from "../src/core/client-differ.js";
+import {
+	applyOnlyChanged,
+	diffClientConfigs,
+	hasClientDiff,
+	parseServerFilter,
+} from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import {
 	exportClientConfigs,
@@ -211,7 +217,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.15.0");
+	assert.equal(APP_VERSION, "0.16.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1004,4 +1010,62 @@ test("parseCategorySort, filterAndSortCategories, and uninstall exit-code helper
 	assert.equal(hasPlannedRemoval([{ action: "skip" }]), false);
 	assert.equal(hasRemovedTarget([{ removed: false }, { removed: true }]), true);
 	assert.equal(hasRemovedTarget([{ removed: false }]), false);
+});
+
+test("diffClientConfigs supports serverFilter, applyOnlyChanged, and install --direct bypasses mcpman", () => {
+	assert.equal(parseServerFilter(undefined), undefined);
+	assert.equal(parseServerFilter(" , "), undefined);
+	assert.deepEqual(parseServerFilter(" github , postgres "), ["github", "postgres"]);
+
+	assert.equal(
+		shouldDelegateToMcpman({ asJson: false, direct: false, mcpmanInstalled: true }),
+		true,
+	);
+	assert.equal(
+		shouldDelegateToMcpman({ asJson: false, direct: true, mcpmanInstalled: true }),
+		false,
+	);
+	assert.equal(
+		shouldDelegateToMcpman({
+			targetClient: "cursor",
+			asJson: false,
+			direct: false,
+			mcpmanInstalled: true,
+		}),
+		false,
+	);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-diff-filter-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		const opencode = getClientByType("opencode");
+		gemini.addServer("fetch", { command: "npx", args: ["-y", "fetch"] });
+		gemini.addServer("github", { command: "npx", args: ["-y", "github"] });
+		opencode.addServer("fetch", { command: "npx", args: ["-y", "fetch"] });
+		opencode.addServer("postgres", { command: "npx", args: ["-y", "postgres"] });
+
+		const scoped = diffClientConfigs("gemini-cli", "opencode", ["fetch", "github"]);
+		assert.deepEqual(scoped.identical, ["fetch"]);
+		assert.deepEqual(scoped.onlyLeft, ["github"]);
+		assert.deepEqual(scoped.onlyRight, []);
+
+		const hiddenIdentical = applyOnlyChanged(scoped, true);
+		assert.deepEqual(hiddenIdentical.identical, []);
+		assert.deepEqual(hiddenIdentical.onlyLeft, ["github"]);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

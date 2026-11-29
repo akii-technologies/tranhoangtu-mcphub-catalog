@@ -2,7 +2,12 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
-import { diffClientConfigs, hasClientDiff } from "../core/client-differ.js";
+import {
+	applyOnlyChanged,
+	diffClientConfigs,
+	hasClientDiff,
+	parseServerFilter,
+} from "../core/client-differ.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -22,6 +27,16 @@ export const diffCommand = defineCommand({
 			description: `Right client (${VALID_CLIENTS.join(", ")})`,
 			required: true,
 		},
+		server: {
+			type: "string",
+			description: "Comma-separated server names to compare",
+			alias: "s",
+		},
+		"only-changed": {
+			type: "boolean",
+			description: "Hide identical servers from diff output",
+			default: false,
+		},
 		"exit-code": {
 			type: "boolean",
 			description: "Exit with code 2 when configuration differences are detected",
@@ -36,12 +51,16 @@ export const diffCommand = defineCommand({
 	run({ args }) {
 		const isJson = Boolean(args.json);
 		const useExitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
+		const onlyChanged = Boolean(
+			args["only-changed"] ?? (args as Record<string, unknown>).onlyChanged,
+		);
+		const serverFilter = parseServerFilter(args.server as string | undefined);
 		const left = args.left as ClientType;
 		const right = args.right as ClientType;
 
 		let report: ReturnType<typeof diffClientConfigs>;
 		try {
-			report = diffClientConfigs(left, right);
+			report = diffClientConfigs(left, right, serverFilter);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			if (isJson) {
@@ -53,9 +72,10 @@ export const diffCommand = defineCommand({
 		}
 
 		const drifted = hasClientDiff(report);
+		const outputReport = applyOnlyChanged(report, onlyChanged);
 
 		if (isJson) {
-			console.log(JSON.stringify(report, null, 2));
+			console.log(JSON.stringify(outputReport, null, 2));
 			if (useExitCode && drifted) {
 				process.exit(2);
 			}
@@ -77,7 +97,10 @@ export const diffCommand = defineCommand({
 		for (const item of report.changed) {
 			console.log(`    ${item.name} [${item.fields.join(", ")}]`);
 		}
-		console.log(`  ${pc.dim(`= Identical (${report.identical.length})`)}\n`);
+		if (!onlyChanged) {
+			console.log(`  ${pc.dim(`= Identical (${report.identical.length})`)}`);
+		}
+		console.log();
 
 		if (useExitCode && drifted) {
 			process.exit(2);

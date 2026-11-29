@@ -45,9 +45,32 @@ function diffServerEntries(a: ServerEntry, b: ServerEntry): string[] {
 }
 
 /**
+ * Parses a comma-separated `--server` filter list into unique server names.
+ */
+export function parseServerFilter(raw: string | undefined): string[] | undefined {
+	if (!raw) return undefined;
+	const items = raw
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
+	return items.length > 0 ? items : undefined;
+}
+
+/**
+ * Returns a diff report with `identical` cleared when `onlyChanged` is enabled.
+ */
+export function applyOnlyChanged(report: ClientDiffReport, onlyChanged: boolean): ClientDiffReport {
+	return onlyChanged ? { ...report, identical: [] } : report;
+}
+
+/**
  * Compares configured MCP servers between two AI clients without leaking raw env secret values.
  */
-export function diffClientConfigs(left: ClientType, right: ClientType): ClientDiffReport {
+export function diffClientConfigs(
+	left: ClientType,
+	right: ClientType,
+	serverFilter?: string[],
+): ClientDiffReport {
 	const valid = new Set(getValidClientTypes());
 	if (!valid.has(left)) {
 		throw new Error(`Unknown left client "${left}".`);
@@ -60,8 +83,13 @@ export function diffClientConfigs(left: ClientType, right: ClientType): ClientDi
 	const rightHandler = getClientByType(right);
 	const leftServers = leftHandler.listServers();
 	const rightServers = rightHandler.listServers();
+	const filterSet = serverFilter && serverFilter.length > 0 ? new Set(serverFilter) : undefined;
 
-	const names = new Set([...Object.keys(leftServers), ...Object.keys(rightServers)]);
+	const names = new Set(
+		[...Object.keys(leftServers), ...Object.keys(rightServers)].filter(
+			(n) => !filterSet || filterSet.has(n),
+		),
+	);
 	const onlyLeft: string[] = [];
 	const onlyRight: string[] = [];
 	const changed: ClientDiffChangedEntry[] = [];
