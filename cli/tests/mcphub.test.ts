@@ -18,6 +18,7 @@ import {
 } from "../src/commands/categories-command.js";
 import {
 	filterDoctorReport,
+	parseDoctorTransport,
 	runDoctor,
 	shouldFailDoctor,
 	validateFailOn,
@@ -245,7 +246,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.25.0");
+	assert.equal(APP_VERSION, "0.26.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1477,4 +1478,55 @@ test("buildBundleEnvTemplate and collectBundleEnvSummary aggregate multi-server 
 		buildBundleEnvTemplate("web-lite", [fetchSrv]),
 		"# No environment variables required for bundle web-lite\n",
 	);
+});
+
+test("doctor supports multi-client runDoctor and parseDoctorTransport filtering", () => {
+	assert.equal(parseDoctorTransport(undefined), undefined);
+	assert.equal(parseDoctorTransport("STDIO"), "stdio");
+	assert.equal(parseDoctorTransport("remote"), "remote");
+	assert.equal(parseDoctorTransport("invalid"), "invalid");
+	assert.throws(() => parseDoctorTransport("websocket"), /Invalid --transport/);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-doctor-multi-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		const opencode = getClientByType("opencode");
+		gemini.addServer("ok-node", { command: process.execPath, args: ["--version"] });
+		gemini.addServer("bad-url", { type: "http", url: "ftp://invalid.local" });
+		opencode.addServer("remote-ok", { type: "http", url: "https://mcp.example.com/sse" });
+
+		const multi = runDoctor(["gemini-cli", "opencode"]);
+		assert.equal(multi.checkedClients, 2);
+		assert.equal(multi.totalServers, 3);
+
+		const remoteOnly = filterDoctorReport(multi, { transport: "remote" });
+		assert.equal(remoteOnly.checkedClients, 2);
+		assert.equal(remoteOnly.totalServers, 2);
+		assert.equal(remoteOnly.healthy, 1);
+		assert.equal(remoteOnly.errors, 1);
+
+		const stdioOnly = filterDoctorReport(multi, { transport: "stdio" });
+		assert.equal(stdioOnly.checkedClients, 1);
+		assert.equal(stdioOnly.clients[0]?.client, "gemini-cli");
+		assert.equal(stdioOnly.totalServers, 1);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

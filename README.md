@@ -56,6 +56,7 @@ npx mcphub status --detected --server github --json --exit-code
 
 # Check installed AI client configs for missing binaries, bad URLs, placeholder/plaintext env vars
 npx mcphub doctor --fix-hints --detected --unhealthy --json
+npx mcphub doctor --client cursor,vscode --transport remote --fail-on error
 npx mcphub doctor --server postgres --fail-on error
 
 # Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)

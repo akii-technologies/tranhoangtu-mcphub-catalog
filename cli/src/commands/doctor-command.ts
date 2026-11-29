@@ -5,6 +5,7 @@ import pc from "picocolors";
 import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType, ServerEntry } from "../clients/types.js";
 import { logger } from "../utils/logger.js";
+import { parseClientFilter } from "./install-command.js";
 
 export type HealthSeverity = "healthy" | "warning" | "error";
 
@@ -131,8 +132,17 @@ function diagnoseServer(name: string, entry: ServerEntry): ServerDiagnostic {
  * Audits detected AI client MCP configs, checking command resolvability,
  * remote URLs, and unset/placeholder environment variables.
  */
-export function runDoctor(targetClient?: ClientType, targetServer?: string): DoctorReport {
-	const types = targetClient ? [targetClient] : getValidClientTypes();
+export function runDoctor(
+	targetClient?: ClientType | ClientType[],
+	targetServer?: string,
+): DoctorReport {
+	const types = Array.isArray(targetClient)
+		? targetClient.length > 0
+			? targetClient
+			: getValidClientTypes()
+		: targetClient
+			? [targetClient]
+			: getValidClientTypes();
 	const serverFilter = targetServer?.trim() || undefined;
 	const clients: ClientDiagnostic[] = [];
 	let detectedClients = 0;
@@ -178,20 +188,38 @@ export function runDoctor(targetClient?: ClientType, targetServer?: string): Doc
 	};
 }
 
+export type DoctorTransportFilter = ServerDiagnostic["transport"];
+
 /**
- * Filters a doctor report to detected clients and/or non-healthy servers and recomputes totals.
+ * Validates the `--transport` CLI filter value for `mcphub doctor`.
+ */
+export function parseDoctorTransport(raw?: string): DoctorTransportFilter | undefined {
+	if (!raw || raw.trim() === "") return undefined;
+	const normalized = raw.trim().toLowerCase();
+	if (normalized === "stdio" || normalized === "remote" || normalized === "invalid") {
+		return normalized;
+	}
+	throw new Error(`Invalid --transport value "${raw}". Use "stdio", "remote", or "invalid".`);
+}
+
+/**
+ * Filters a doctor report by detected clients, non-healthy status, and/or transport, recomputing totals.
  */
 export function filterDoctorReport(
 	report: DoctorReport,
-	opts: { detectedOnly?: boolean; unhealthyOnly?: boolean } = {},
+	opts: { detectedOnly?: boolean; unhealthyOnly?: boolean; transport?: DoctorTransportFilter } = {},
 ): DoctorReport {
 	const clients: ClientDiagnostic[] = [];
 	for (const client of report.clients) {
 		if (opts.detectedOnly && !client.detected) continue;
-		const servers = opts.unhealthyOnly
-			? client.servers.filter((s) => s.status !== "healthy")
-			: client.servers;
-		if (opts.unhealthyOnly && servers.length === 0) continue;
+		let servers = client.servers;
+		if (opts.transport) {
+			servers = servers.filter((s) => s.transport === opts.transport);
+		}
+		if (opts.unhealthyOnly) {
+			servers = servers.filter((s) => s.status !== "healthy");
+		}
+		if ((opts.unhealthyOnly || opts.transport) && servers.length === 0) continue;
 		clients.push({ ...client, servers });
 	}
 
@@ -251,13 +279,18 @@ export const doctorCommand = defineCommand({
 	args: {
 		client: {
 			type: "string",
-			description: `Check a specific client (${getValidClientTypes().join(", ")})`,
+			description: `Comma-separated client(s) to check (${getValidClientTypes().join(", ")})`,
 			alias: "c",
 		},
 		server: {
 			type: "string",
 			description: "Filter diagnostics to a single MCP server name",
 			alias: "s",
+		},
+		transport: {
+			type: "string",
+			description: "Filter diagnostics by server transport (stdio|remote|invalid)",
+			alias: "t",
 		},
 		"fail-on": {
 			type: "string",
@@ -285,7 +318,6 @@ export const doctorCommand = defineCommand({
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
-		const targetClient = args.client as ClientType | undefined;
 		const targetServer = args.server as string | undefined;
 		const rawFailOn = (args["fail-on"] ?? (args as Record<string, unknown>).failOn) as
 			| string
@@ -293,8 +325,12 @@ export const doctorCommand = defineCommand({
 		const showFixHints = Boolean(args["fix-hints"] ?? (args as Record<string, unknown>).fixHints);
 
 		let failOn: FailOnThreshold | undefined;
+		let targetClients: ClientType[];
+		let transport: DoctorTransportFilter | undefined;
 		try {
 			failOn = validateFailOn(rawFailOn);
+			targetClients = parseClientFilter(args.client as string | undefined, validClients);
+			transport = parseDoctorTransport(args.transport as string | undefined);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			if (args.json) {
@@ -305,23 +341,11 @@ export const doctorCommand = defineCommand({
 			process.exit(1);
 		}
 
-		if (targetClient && !validClients.includes(targetClient)) {
-			if (args.json) {
-				console.log(
-					JSON.stringify({ error: `Unknown client: ${targetClient}`, validClients }, null, 2),
-				);
-			} else {
-				logger.error(
-					`Unknown client: ${pc.bold(targetClient)}. Valid options: ${validClients.join(", ")}`,
-				);
-			}
-			process.exit(1);
-		}
-
-		const rawReport = runDoctor(targetClient, targetServer);
+		const rawReport = runDoctor(targetClients.length > 0 ? targetClients : undefined, targetServer);
 		const report = filterDoctorReport(rawReport, {
 			detectedOnly: Boolean(args.detected),
 			unhealthyOnly: Boolean(args.unhealthy),
+			transport,
 		});
 		if (args.json) {
 			console.log(JSON.stringify(report, null, 2));
