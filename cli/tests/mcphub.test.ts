@@ -18,7 +18,13 @@ import {
 } from "../src/commands/doctor-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
 import { shouldDelegateToMcpman } from "../src/commands/install-command.js";
-import { filterServers, isNoEnvFlag, parsePositiveLimit } from "../src/commands/list-command.js";
+import {
+	filterServers,
+	isNoEnvFlag,
+	parsePositiveLimit,
+	parseServerSort,
+	sortServers,
+} from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
 import {
@@ -42,6 +48,7 @@ import { buildUninstallPlan, uninstallDirect } from "../src/core/direct-uninstal
 import {
 	findBundle,
 	findServer,
+	listAllServers,
 	resolveBundleServers,
 	searchServers,
 } from "../src/core/registry-loader.js";
@@ -222,7 +229,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.17.0");
+	assert.equal(APP_VERSION, "0.18.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1129,4 +1136,22 @@ test("runDoctor warns on hardcoded secret prefixes and filterDoctorReport narrow
 		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
+});
+
+test("parseServerSort, sortServers, and filterServers sort before applying limit", () => {
+	assert.equal(parseServerSort(undefined), undefined);
+	assert.equal(parseServerSort(" VERIFIED "), "verified");
+	assert.equal(parseServerSort("name"), "name");
+	assert.equal(parseServerSort("category"), "category");
+	assert.throws(() => parseServerSort("invalid"), /Invalid --sort/);
+
+	const all = listAllServers();
+	assert.ok(all.length >= 10);
+
+	const verifiedFirst = filterServers(all, { sort: "verified", limit: 3 });
+	assert.equal(verifiedFirst.length, 3);
+	assert.ok(verifiedFirst.every((s) => s.verified));
+
+	const [first, second] = sortServers(all, "name");
+	assert.ok(first && second && first.name.localeCompare(second.name) <= 0);
 });

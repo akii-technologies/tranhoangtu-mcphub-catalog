@@ -2,7 +2,13 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { searchServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
-import { filterServers, isNoEnvFlag, parsePositiveLimit } from "./list-command.js";
+import {
+	type ServerSortField,
+	filterServers,
+	isNoEnvFlag,
+	parsePositiveLimit,
+	parseServerSort,
+} from "./list-command.js";
 
 export const searchCommand = defineCommand({
 	meta: {
@@ -45,6 +51,10 @@ export const searchCommand = defineCommand({
 			description: "Maximum number of servers to return",
 			alias: "n",
 		},
+		sort: {
+			type: "string",
+			description: "Sort results by field (name|category|verified)",
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
@@ -54,8 +64,10 @@ export const searchCommand = defineCommand({
 		const query = args.query as string;
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
 		let limit: number | undefined;
+		let sortBy: ServerSortField | undefined;
 		try {
 			limit = parsePositiveLimit(args.limit);
+			sortBy = parseServerSort(args.sort);
 		} catch (err) {
 			const message = (err as Error).message;
 			if (args.json) {
@@ -74,6 +86,7 @@ export const searchCommand = defineCommand({
 			verified: Boolean(args.verified),
 			noEnv,
 			limit,
+			sort: sortBy,
 		});
 
 		if (args.json) {

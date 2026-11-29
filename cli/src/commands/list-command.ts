@@ -4,6 +4,8 @@ import type { RegistryServer } from "../clients/types.js";
 import { listAllServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
 
+export type ServerSortField = "name" | "category" | "verified";
+
 export interface ListFilterOptions {
 	category?: string;
 	tag?: string;
@@ -11,6 +13,37 @@ export interface ListFilterOptions {
 	verified?: boolean;
 	noEnv?: boolean;
 	limit?: number;
+	sort?: ServerSortField;
+}
+
+/**
+ * Validates and normalizes `--sort` values for `list` and `search`.
+ */
+export function parseServerSort(raw?: string): ServerSortField | undefined {
+	if (raw === undefined || raw.trim() === "") return undefined;
+	const norm = raw.trim().toLowerCase();
+	if (norm === "name" || norm === "category" || norm === "verified") {
+		return norm;
+	}
+	throw new Error(`Invalid --sort "${raw}". Expected name, category, or verified.`);
+}
+
+/**
+ * Returns a sorted copy of registry servers without mutating the caller's array.
+ */
+export function sortServers(servers: RegistryServer[], sortBy?: ServerSortField): RegistryServer[] {
+	if (!sortBy) return servers;
+	return [...servers].sort((a, b) => {
+		if (sortBy === "verified") {
+			if (a.verified !== b.verified) return a.verified ? -1 : 1;
+			return a.name.localeCompare(b.name);
+		}
+		if (sortBy === "category") {
+			const catCmp = a.category.localeCompare(b.category);
+			return catCmp !== 0 ? catCmp : a.name.localeCompare(b.name);
+		}
+		return a.name.localeCompare(b.name);
+	});
 }
 
 /**
@@ -56,10 +89,12 @@ export function filterServers(
 		return true;
 	});
 
+	const sorted = opts.sort ? sortServers(matched, opts.sort) : matched;
+
 	if (opts.limit !== undefined && opts.limit > 0) {
-		return matched.slice(0, opts.limit);
+		return sorted.slice(0, opts.limit);
 	}
-	return matched;
+	return sorted;
 }
 
 export const listCommand = defineCommand({
@@ -98,6 +133,10 @@ export const listCommand = defineCommand({
 			description: "Maximum number of servers to return",
 			alias: "n",
 		},
+		sort: {
+			type: "string",
+			description: "Sort results by field (name|category|verified)",
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
@@ -106,8 +145,10 @@ export const listCommand = defineCommand({
 	run({ args }) {
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
 		let limit: number | undefined;
+		let sortBy: ServerSortField | undefined;
 		try {
 			limit = parsePositiveLimit(args.limit);
+			sortBy = parseServerSort(args.sort);
 		} catch (err) {
 			const message = (err as Error).message;
 			if (args.json) {
@@ -128,6 +169,7 @@ export const listCommand = defineCommand({
 			verified: Boolean(args.verified),
 			noEnv,
 			limit,
+			sort: sortBy,
 		});
 
 		if (args.json) {
@@ -140,6 +182,22 @@ export const listCommand = defineCommand({
 				args.category || args.tag || args.source || args.verified || noEnv
 					? "No servers matched the specified filters."
 					: "Registry is empty.",
+			);
+			return;
+		}
+
+		if (sortBy) {
+			logger.bold(
+				`\n${pc.bold("Available MCP Servers")} (${filtered.length} total, sorted by ${sortBy})\n`,
+			);
+			for (const s of filtered) {
+				const verified = s.verified ? pc.green(" ✔") : "  ";
+				const name = pc.cyan(s.name.padEnd(26));
+				const cat = pc.dim(`[${s.category}]`.padEnd(16));
+				console.log(`  ${name}${verified}  ${cat} ${pc.dim(s.description)}`);
+			}
+			console.log(
+				pc.dim(`\n  ✔ = verified  |  Run ${pc.bold("mcphub info <server>")} for details\n`),
 			);
 			return;
 		}
