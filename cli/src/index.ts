@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { defineCommand, runMain } from "citty";
 import { bundleCommand } from "./commands/bundle-command.js";
+import { categoriesCommand } from "./commands/categories-command.js";
 import { diffCommand } from "./commands/diff-command.js";
 import { doctorCommand } from "./commands/doctor-command.js";
 import { exportCommand } from "./commands/export-command.js";
@@ -22,6 +23,7 @@ const main = defineCommand({
 	},
 	subCommands: {
 		list: listCommand,
+		categories: categoriesCommand,
 		search: searchCommand,
 		info: infoCommand,
 		install: installCommand,

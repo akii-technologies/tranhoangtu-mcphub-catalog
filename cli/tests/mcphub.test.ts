@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
+import { summarizeCategories } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { filterServers } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
@@ -199,7 +200,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.7.0");
+	assert.equal(APP_VERSION, "0.8.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -598,4 +599,61 @@ test("buildInstallPlan and buildUninstallPlan preview changes without writing fi
 		else process.env.USERPROFILE = prevUserProfile;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
+});
+
+test("summarizeCategories aggregates category counts and supports combined search filtering", () => {
+	const sample = [
+		{
+			name: "z-srv",
+			package: "@org/z",
+			source: "npm",
+			description: "Z",
+			category: "web",
+			tags: ["search"],
+			author: "t",
+			verified: true,
+			config: { command: "npx", args: ["-y", "@org/z"] },
+		},
+		{
+			name: "a-srv",
+			package: "@org/a",
+			source: "npm",
+			description: "A",
+			category: "web",
+			tags: ["scrape"],
+			author: "t",
+			verified: false,
+			config: { command: "npx", args: ["-y", "@org/a"] },
+		},
+		{
+			name: "d-srv",
+			package: "@org/d",
+			source: "pypi",
+			description: "D",
+			category: "database",
+			tags: ["sql"],
+			author: "t",
+			verified: true,
+			config: { command: "uvx", args: ["@org/d"] },
+		},
+	];
+
+	const summary = summarizeCategories(sample);
+	assert.equal(summary.length, 2);
+	assert.deepEqual(summary[0], {
+		category: "database",
+		total: 1,
+		verified: 1,
+		servers: ["d-srv"],
+	});
+	assert.deepEqual(summary[1], {
+		category: "web",
+		total: 2,
+		verified: 1,
+		servers: ["a-srv", "z-srv"],
+	});
+
+	const searchFiltered = filterServers(searchServers("search"), { verified: true });
+	assert.ok(searchFiltered.length > 0);
+	assert.ok(searchFiltered.every((s) => s.verified));
 });

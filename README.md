@@ -32,8 +32,12 @@ npx mcphub bundle install web-developer --dry-run
 # Remove a server (or preview removal first)
 npx mcphub uninstall filesystem --dry-run --json
 
-# Search servers
+# Search servers (with optional category, tag, source, or verified filter)
 npx mcphub search database
+npx mcphub search postgres --category database --verified --json
+
+# Summarize registry categories
+npx mcphub categories --json
 
 # List all available servers (or filter by category, tag, source, or verified status)
 npx mcphub list
