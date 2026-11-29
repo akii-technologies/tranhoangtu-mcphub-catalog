@@ -74,8 +74,11 @@ npx mcphub export --format mcp-servers --server github,fetch -o mcp-servers.json
 npx mcphub import mcp-servers.json --dry-run --json
 npx mcphub import mcphub-snapshot.json --overwrite --json
 
-# Remove a server from AI clients
-npx mcphub uninstall filesystem
+# Remove a server from AI clients (add --exit-code to fail if not installed)
+npx mcphub uninstall filesystem --exit-code
+
+# Summarize registry categories with optional search, env filter, sorting, and limit
+npx mcphub categories --sort count --no-env --limit 5 --json
 
 # Machine-readable JSON output for scripts
 npx mcphub list --json

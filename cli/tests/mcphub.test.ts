@@ -5,11 +5,16 @@ import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
 import { exportBundleConfig, filterBundles } from "../src/commands/bundle-command.js";
-import { summarizeCategories } from "../src/commands/categories-command.js";
+import {
+	filterAndSortCategories,
+	parseCategorySort,
+	summarizeCategories,
+} from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
 import { filterServers, isNoEnvFlag, parsePositiveLimit } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
+import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
 import { diffClientConfigs, hasClientDiff } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import {
@@ -206,7 +211,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.14.0");
+	assert.equal(APP_VERSION, "0.15.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -968,4 +973,35 @@ test("filterBundles and exportBundleConfig --include filter bundles and exported
 	const includedOnly = exportBundleConfig("web-developer", ["fetch"], ["github", "fetch", "git"]);
 	assert.ok(includedOnly);
 	assert.deepEqual(Object.keys(includedOnly.mcpServers).sort(), ["git", "github"]);
+});
+
+test("parseCategorySort, filterAndSortCategories, and uninstall exit-code helpers behave as expected", () => {
+	const summaries = [
+		{ category: "ai", total: 2, verified: 2, servers: ["memory", "sequential-thinking"] },
+		{ category: "web", total: 6, verified: 3, servers: ["fetch", "puppeteer"] },
+		{ category: "database", total: 3, verified: 3, servers: ["postgres", "sqlite"] },
+	];
+
+	assert.equal(parseCategorySort(undefined), "name");
+	assert.equal(parseCategorySort(" COUNT "), "count");
+	assert.equal(parseCategorySort("verified"), "verified");
+	assert.throws(() => parseCategorySort("stars"), /Invalid --sort value/);
+
+	assert.deepEqual(
+		filterAndSortCategories(summaries, { sort: "count", limit: 2 }).map((c) => c.category),
+		["web", "database"],
+	);
+	assert.deepEqual(
+		filterAndSortCategories(summaries, { sort: "verified" }).map((c) => c.category),
+		["web", "database", "ai"],
+	);
+	assert.deepEqual(
+		filterAndSortCategories(summaries, { query: "postgres" }).map((c) => c.category),
+		["database"],
+	);
+
+	assert.equal(hasPlannedRemoval([{ action: "skip" }, { action: "remove" }]), true);
+	assert.equal(hasPlannedRemoval([{ action: "skip" }]), false);
+	assert.equal(hasRemovedTarget([{ removed: false }, { removed: true }]), true);
+	assert.equal(hasRemovedTarget([{ removed: false }]), false);
 });

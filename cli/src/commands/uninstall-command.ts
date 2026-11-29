@@ -7,6 +7,20 @@ import { logger } from "../utils/logger.js";
 
 const VALID_CLIENTS: ClientType[] = getValidClientTypes();
 
+/**
+ * Returns true if a dry-run uninstall plan targets at least one configured client.
+ */
+export function hasPlannedRemoval(plan: Array<{ action: string }>): boolean {
+	return plan.some((item) => item.action === "remove");
+}
+
+/**
+ * Returns true if at least one client had the server removed.
+ */
+export function hasRemovedTarget(results: Array<{ removed: boolean }>): boolean {
+	return results.some((result) => result.removed);
+}
+
 export const uninstallCommand = defineCommand({
 	meta: {
 		name: "uninstall",
@@ -28,6 +42,11 @@ export const uninstallCommand = defineCommand({
 			description: "Preview planned removals without modifying config files",
 			default: false,
 		},
+		"exit-code": {
+			type: "boolean",
+			description: "Exit with code 1 when the server was not installed in any targeted client",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -38,6 +57,7 @@ export const uninstallCommand = defineCommand({
 		const serverName = args.server as string;
 		const targetClient = args.client as ClientType | undefined;
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+		const exitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
 		const asJson = Boolean(args.json);
 
 		if (targetClient && !VALID_CLIENTS.includes(targetClient)) {
@@ -66,11 +86,17 @@ export const uninstallCommand = defineCommand({
 						2,
 					),
 				);
+				if (exitCode && !hasPlannedRemoval(plan)) {
+					process.exit(1);
+				}
 				return;
 			}
 
 			if (plan.length === 0) {
 				logger.warn("No AI client configs detected on this machine.");
+				if (exitCode) {
+					process.exit(1);
+				}
 				return;
 			}
 
@@ -83,6 +109,9 @@ export const uninstallCommand = defineCommand({
 				}
 			}
 			logger.dim("\n  No config files were modified.");
+			if (exitCode && !hasPlannedRemoval(plan)) {
+				process.exit(1);
+			}
 			return;
 		}
 
@@ -104,11 +133,17 @@ export const uninstallCommand = defineCommand({
 					2,
 				),
 			);
+			if (exitCode && !hasRemovedTarget(results)) {
+				process.exit(1);
+			}
 			return;
 		}
 
 		if (results.length === 0) {
 			logger.warn("No AI client configs detected on this machine.");
+			if (exitCode) {
+				process.exit(1);
+			}
 			return;
 		}
 
@@ -126,6 +161,9 @@ export const uninstallCommand = defineCommand({
 
 		if (removedCount === 0) {
 			logger.warn(`Server "${serverName}" was not configured in any targeted client.`);
+			if (exitCode) {
+				process.exit(1);
+			}
 		}
 	},
 });
