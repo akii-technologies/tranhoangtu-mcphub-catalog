@@ -16,6 +16,8 @@ import {
 	shouldFailDoctor,
 	validateFailOn,
 } from "../src/commands/doctor-command.js";
+import { isEmptyExport } from "../src/commands/export-command.js";
+import { filterImportSnapshot } from "../src/commands/import-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
 import { shouldDelegateToMcpman } from "../src/commands/install-command.js";
 import {
@@ -230,7 +232,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.19.0");
+	assert.equal(APP_VERSION, "0.20.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1204,4 +1206,37 @@ test("hasStatusFailure and hasSyncDrift detect missing servers and sync drift cl
 		}),
 		true,
 	);
+});
+
+test("isEmptyExport and filterImportSnapshot gate empty exports and subset snapshot imports", () => {
+	assert.equal(isEmptyExport(0), true);
+	assert.equal(isEmptyExport(2), false);
+
+	const mcpSnapshot = {
+		mcpServers: {
+			github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+			fetch: { command: "uvx", args: ["mcp-server-fetch"] },
+		},
+	};
+	const filteredMcp = filterImportSnapshot(mcpSnapshot, ["fetch"]) as {
+		mcpServers: Record<string, unknown>;
+	};
+	assert.deepEqual(Object.keys(filteredMcp.mcpServers), ["fetch"]);
+	assert.deepEqual(Object.keys(mcpSnapshot.mcpServers), ["github", "fetch"]);
+
+	const fullSnapshot = {
+		schemaVersion: 1,
+		exportedAt: "2026-11-30T00:00:00Z",
+		clients: {
+			cursor: {
+				github: { command: "npx", args: ["-y", "a"] },
+				postgres: { command: "npx", args: ["-y", "b"] },
+			},
+		},
+		serverCount: 2,
+	};
+	const filteredFull = filterImportSnapshot(fullSnapshot, ["github"]) as {
+		clients: Record<string, Record<string, unknown>>;
+	};
+	assert.deepEqual(Object.keys(filteredFull.clients.cursor ?? {}), ["github"]);
 });

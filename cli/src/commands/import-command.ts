@@ -8,6 +8,53 @@ import { importClientConfigs } from "../core/config-portability.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
+export function filterImportSnapshot(snapshot: unknown, servers: string[]): unknown {
+	const allowList = servers.map((s) => s.trim()).filter(Boolean);
+	if (
+		allowList.length === 0 ||
+		typeof snapshot !== "object" ||
+		snapshot === null ||
+		Array.isArray(snapshot)
+	) {
+		return snapshot;
+	}
+	const allow = new Set(allowList);
+	const obj = snapshot as Record<string, unknown>;
+	const clone: Record<string, unknown> = { ...obj };
+
+	if (
+		typeof obj.mcpServers === "object" &&
+		obj.mcpServers !== null &&
+		!Array.isArray(obj.mcpServers)
+	) {
+		const filteredMcp: Record<string, unknown> = {};
+		for (const [name, entry] of Object.entries(obj.mcpServers as Record<string, unknown>)) {
+			if (allow.has(name)) {
+				filteredMcp[name] = entry;
+			}
+		}
+		clone.mcpServers = filteredMcp;
+	}
+
+	if (typeof obj.clients === "object" && obj.clients !== null && !Array.isArray(obj.clients)) {
+		const filteredClients: Record<string, unknown> = {};
+		for (const [clientKey, serversObj] of Object.entries(obj.clients as Record<string, unknown>)) {
+			if (typeof serversObj === "object" && serversObj !== null && !Array.isArray(serversObj)) {
+				const kept: Record<string, unknown> = {};
+				for (const [name, entry] of Object.entries(serversObj as Record<string, unknown>)) {
+					if (allow.has(name)) {
+						kept[name] = entry;
+					}
+				}
+				filteredClients[clientKey] = kept;
+			}
+		}
+		clone.clients = filteredClients;
+	}
+
+	return clone;
+}
+
 function failImport(msg: string, asJson: boolean): never {
 	if (asJson) {
 		console.log(JSON.stringify({ error: msg }, null, 2));
@@ -32,6 +79,10 @@ export const importCommand = defineCommand({
 		client: {
 			type: "string",
 			description: `Restrict import to one client (${VALID_CLIENTS.join(", ")})`,
+		},
+		server: {
+			type: "string",
+			description: "Comma-separated list of server names to import",
 		},
 		overwrite: {
 			type: "boolean",
@@ -73,9 +124,16 @@ export const importCommand = defineCommand({
 			);
 		}
 
+		const rawServers = typeof args.server === "string" ? args.server : "";
+		const serverFilter = rawServers
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean);
+		const filteredSnapshot = filterImportSnapshot(snapshot, serverFilter);
+
 		let report: ReturnType<typeof importClientConfigs>;
 		try {
-			report = importClientConfigs(snapshot, {
+			report = importClientConfigs(filteredSnapshot, {
 				client,
 				overwrite: Boolean(args.overwrite),
 				dryRun: isDryRun,

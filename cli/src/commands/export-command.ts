@@ -10,6 +10,10 @@ const VALID_CLIENTS = getValidClientTypes();
 const VALID_FORMATS = ["snapshot", "mcp-servers"] as const;
 type ExportFormat = (typeof VALID_FORMATS)[number];
 
+export function isEmptyExport(serverCount: number): boolean {
+	return serverCount <= 0;
+}
+
 function failExport(msg: string, asJson: boolean): never {
 	if (asJson) {
 		console.log(JSON.stringify({ error: msg }, null, 2));
@@ -49,9 +53,15 @@ export const exportCommand = defineCommand({
 			description: "Print compact machine-readable JSON (implied when piping)",
 			default: false,
 		},
+		"exit-code": {
+			type: "boolean",
+			description: "Exit with code 1 if zero servers matched the export",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const asJson = Boolean(args.json);
+		const exitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
 		const client = args.client as ClientType | undefined;
 		if (client && !VALID_CLIENTS.includes(client)) {
 			failExport(`Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`, asJson);
@@ -89,6 +99,9 @@ export const exportCommand = defineCommand({
 			}
 
 			process.stdout.write(serialized);
+			if (exitCode && isEmptyExport(portable.serverCount)) {
+				process.exitCode = 1;
+			}
 			return;
 		}
 
@@ -106,9 +119,15 @@ export const exportCommand = defineCommand({
 					`\n${pc.green("✓")} Exported ${pc.bold(String(snapshot.serverCount))} servers from ${Object.keys(snapshot.clients).length} client(s) to ${pc.cyan(targetPath)}\n`,
 				);
 			}
+			if (exitCode && isEmptyExport(snapshot.serverCount)) {
+				process.exitCode = 1;
+			}
 			return;
 		}
 
 		process.stdout.write(serialized);
+		if (exitCode && isEmptyExport(snapshot.serverCount)) {
+			process.exitCode = 1;
+		}
 	},
 });

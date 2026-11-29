@@ -69,9 +69,9 @@ npx mcphub sync --from cursor --dry-run --exit-code
 npx mcphub sync --from cursor --to opencode --server github,fetch --prune
 
 # Export & import portable server snapshots or standard mcpServers JSON files
-npx mcphub export -o mcphub-snapshot.json
+npx mcphub export -o mcphub-snapshot.json --exit-code
 npx mcphub export --format mcp-servers --server github,fetch -o mcp-servers.json
-npx mcphub import mcp-servers.json --dry-run --json
+npx mcphub import mcp-servers.json --server github --dry-run --json
 npx mcphub import mcphub-snapshot.json --overwrite --json
 
 # Remove a server from AI clients (add --exit-code to fail if not installed)
