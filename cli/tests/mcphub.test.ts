@@ -10,7 +10,12 @@ import {
 	parseCategorySort,
 	summarizeCategories,
 } from "../src/commands/categories-command.js";
-import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
+import {
+	filterDoctorReport,
+	runDoctor,
+	shouldFailDoctor,
+	validateFailOn,
+} from "../src/commands/doctor-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
 import { shouldDelegateToMcpman } from "../src/commands/install-command.js";
 import { filterServers, isNoEnvFlag, parsePositiveLimit } from "../src/commands/list-command.js";
@@ -217,7 +222,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.16.0");
+	assert.equal(APP_VERSION, "0.17.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1064,6 +1069,62 @@ test("diffClientConfigs supports serverFilter, applyOnlyChanged, and install --d
 		else process.env.HOME = prevHome;
 		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
 		else process.env.USERPROFILE = prevUserProfile;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("runDoctor warns on hardcoded secret prefixes and filterDoctorReport narrows results", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-doctor-secrets-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevLocalAppData = process.env.LOCALAPPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming");
+	process.env.LOCALAPPDATA = path.join(tmpHome, "AppData", "Local");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	const synthToken = ["ghp", "McphubDoctorPlaintextTest0123456789"].join("_");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("healthy-node", { command: process.execPath, args: ["--version"] });
+		gemini.addServer("leaky-server", {
+			command: process.execPath,
+			args: ["--version"],
+			env: { GITHUB_TOKEN: synthToken },
+		});
+
+		const raw = runDoctor();
+		assert.ok(raw.checkedClients > 1);
+		assert.ok(raw.warnings >= 1);
+
+		const detectedOnly = filterDoctorReport(raw, { detectedOnly: true });
+		assert.ok(detectedOnly.clients.length < raw.checkedClients);
+		assert.ok(detectedOnly.clients.every((c) => c.detected));
+		assert.ok(detectedOnly.clients.some((c) => c.client === "gemini-cli"));
+
+		const unhealthyOnly = filterDoctorReport(raw, { detectedOnly: true, unhealthyOnly: true });
+		assert.equal(unhealthyOnly.clients.length, 1);
+		assert.equal(unhealthyOnly.totalServers, 1);
+		assert.equal(unhealthyOnly.warnings, 1);
+		const diag = unhealthyOnly.clients[0]?.servers[0];
+		assert.equal(diag?.name, "leaky-server");
+		assert.ok(diag?.issues.some((i) => i.includes("hardcoded plaintext secret")));
+		assert.ok(diag?.fixes.some((f) => f.includes("clawleak clean")));
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
+		else process.env.LOCALAPPDATA = prevLocalAppData;
 		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
 		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });

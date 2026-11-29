@@ -52,8 +52,8 @@ npx mcphub info postgres --mcp-config
 # Inspect installed AI clients and configured servers
 npx mcphub status --detected --server github --json
 
-# Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
-npx mcphub doctor --fix-hints --json
+# Check installed AI client configs for missing binaries, bad URLs, placeholder/plaintext env vars
+npx mcphub doctor --fix-hints --detected --unhealthy --json
 npx mcphub doctor --server postgres --fail-on error
 
 # Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)

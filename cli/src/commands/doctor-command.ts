@@ -34,6 +34,23 @@ export interface DoctorReport {
 }
 
 const PLACEHOLDER_RE = /^(<[^>]+>|YOUR_[A-Z0-9_]+|changeme|placeholder)$/i;
+const HARDCODED_SECRET_PREFIXES = [
+	"sk-ant-",
+	"sk-proj-",
+	"sk-",
+	"ghp_",
+	"github_pat_",
+	"glpat-",
+	"xoxb-",
+	"xoxp-",
+	"AKIA",
+];
+
+function looksLikeHardcodedSecret(value: string): boolean {
+	const trimmed = value.trim();
+	if (trimmed.length < 16) return false;
+	return HARDCODED_SECRET_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
 
 function resolveCommandOnPath(command: string): boolean {
 	if (!command.trim()) return false;
@@ -92,9 +109,16 @@ function diagnoseServer(name: string, entry: ServerEntry): ServerDiagnostic {
 
 	if (entry.env) {
 		for (const [envKey, envVal] of Object.entries(entry.env)) {
-			if (envVal.trim() === "" || PLACEHOLDER_RE.test(envVal.trim())) {
+			const trimmed = envVal.trim();
+			if (trimmed === "" || PLACEHOLDER_RE.test(trimmed)) {
 				issues.push(`Environment variable "${envKey}" appears unset or placeholder`);
 				fixes.push(`Set environment variable "${envKey}" to a valid value in client config`);
+				if (status === "healthy") status = "warning";
+			} else if (looksLikeHardcodedSecret(trimmed)) {
+				issues.push(`Environment variable "${envKey}" looks like a hardcoded plaintext secret`);
+				fixes.push(
+					`Replace literal value for "${envKey}" with a \${ENV_VAR} reference or run clawleak clean`,
+				);
 				if (status === "healthy") status = "warning";
 			}
 		}
@@ -154,6 +178,47 @@ export function runDoctor(targetClient?: ClientType, targetServer?: string): Doc
 	};
 }
 
+/**
+ * Filters a doctor report to detected clients and/or non-healthy servers and recomputes totals.
+ */
+export function filterDoctorReport(
+	report: DoctorReport,
+	opts: { detectedOnly?: boolean; unhealthyOnly?: boolean } = {},
+): DoctorReport {
+	const clients: ClientDiagnostic[] = [];
+	for (const client of report.clients) {
+		if (opts.detectedOnly && !client.detected) continue;
+		const servers = opts.unhealthyOnly
+			? client.servers.filter((s) => s.status !== "healthy")
+			: client.servers;
+		if (opts.unhealthyOnly && servers.length === 0) continue;
+		clients.push({ ...client, servers });
+	}
+
+	let totalServers = 0;
+	let healthy = 0;
+	let warnings = 0;
+	let errors = 0;
+	for (const c of clients) {
+		for (const s of c.servers) {
+			totalServers += 1;
+			if (s.status === "healthy") healthy += 1;
+			else if (s.status === "warning") warnings += 1;
+			else errors += 1;
+		}
+	}
+
+	return {
+		checkedClients: clients.length,
+		detectedClients: clients.filter((c) => c.detected).length,
+		totalServers,
+		healthy,
+		warnings,
+		errors,
+		clients,
+	};
+}
+
 export type FailOnThreshold = "error" | "warning";
 
 /**
@@ -203,6 +268,16 @@ export const doctorCommand = defineCommand({
 			description: "Show actionable remediation hints for warnings and errors",
 			default: false,
 		},
+		detected: {
+			type: "boolean",
+			description: "Only show AI clients detected on this machine",
+			default: false,
+		},
+		unhealthy: {
+			type: "boolean",
+			description: "Only show servers with warnings or errors",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON report",
@@ -243,7 +318,11 @@ export const doctorCommand = defineCommand({
 			process.exit(1);
 		}
 
-		const report = runDoctor(targetClient, targetServer);
+		const rawReport = runDoctor(targetClient, targetServer);
+		const report = filterDoctorReport(rawReport, {
+			detectedOnly: Boolean(args.detected),
+			unhealthyOnly: Boolean(args.unhealthy),
+		});
 		if (args.json) {
 			console.log(JSON.stringify(report, null, 2));
 			if (shouldFailDoctor(report, failOn)) {
