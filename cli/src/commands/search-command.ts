@@ -2,7 +2,7 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { searchServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
-import { filterServers } from "./list-command.js";
+import { filterServers, isNoEnvFlag, parsePositiveLimit } from "./list-command.js";
 
 export const searchCommand = defineCommand({
 	meta: {
@@ -35,6 +35,16 @@ export const searchCommand = defineCommand({
 			description: "Only show verified servers",
 			default: false,
 		},
+		"no-env": {
+			type: "boolean",
+			description: "Only show servers requiring no environment variables",
+			default: false,
+		},
+		limit: {
+			type: "string",
+			description: "Maximum number of servers to return",
+			alias: "n",
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
@@ -42,11 +52,28 @@ export const searchCommand = defineCommand({
 	},
 	run({ args }) {
 		const query = args.query as string;
+		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
+		let limit: number | undefined;
+		try {
+			limit = parsePositiveLimit(args.limit);
+		} catch (err) {
+			const message = (err as Error).message;
+			if (args.json) {
+				console.log(JSON.stringify({ error: message }, null, 2));
+			} else {
+				logger.error(message);
+			}
+			process.exit(1);
+			return;
+		}
+
 		const results = filterServers(searchServers(query), {
 			category: args.category,
 			tag: args.tag,
 			source: args.source,
 			verified: Boolean(args.verified),
+			noEnv,
+			limit,
 		});
 
 		if (args.json) {

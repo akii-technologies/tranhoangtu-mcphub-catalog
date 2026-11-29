@@ -1,85 +1,115 @@
 import { defineCommand } from "citty";
 import pc from "picocolors";
-import { findServer } from "../core/registry-loader.js";
+import type { RegistryServer, ServerEntry } from "../clients/types.js";
+import { findServer, listAllBundles } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
 
+/**
+ * Builds a portable `.mcp.json` `{ mcpServers }` snippet for one registry server.
+ */
+export function buildMcpServerSnippet(server: RegistryServer): {
+	mcpServers: Record<string, ServerEntry>;
+} {
+	return {
+		mcpServers: {
+			[server.name]: server.config,
+		},
+	};
+}
+
 export const infoCommand = defineCommand({
-  meta: {
-    name: "info",
-    description: "Show details for a specific MCP server",
-  },
-  args: {
-    server: {
-      type: "positional",
-      description: "Server name",
-      required: true,
-    },
-    json: {
-      type: "boolean",
-      description: "Output raw JSON",
-    },
-  },
-  run({ args }) {
-    const name = args.server as string;
-    const server = findServer(name);
+	meta: {
+		name: "info",
+		description: "Show details for a specific MCP server",
+	},
+	args: {
+		server: {
+			type: "positional",
+			description: "Server name",
+			required: true,
+		},
+		"mcp-config": {
+			type: "boolean",
+			description: "Output ready-to-paste .mcp.json snippet for this server",
+			default: false,
+		},
+		json: {
+			type: "boolean",
+			description: "Output raw JSON",
+		},
+	},
+	run({ args }) {
+		const name = args.server as string;
+		const asMcpConfig = Boolean(args["mcp-config"] ?? (args as Record<string, unknown>).mcpConfig);
+		const server = findServer(name);
 
-    if (!server) {
-      if (args.json) {
-        console.log(JSON.stringify({ error: "Server not found", server: name }, null, 2));
-      } else {
-        logger.error(`Server not found: ${pc.bold(name)}`);
-        logger.dim(`Run ${pc.bold("mcphub search <query>")} to find servers.`);
-      }
-      process.exit(1);
-      return; // unreachable — narrows server to RegistryServer for TS
-    }
+		if (!server) {
+			if (args.json || asMcpConfig) {
+				console.log(JSON.stringify({ error: "Server not found", server: name }, null, 2));
+			} else {
+				logger.error(`Server not found: ${pc.bold(name)}`);
+				logger.dim(`Run ${pc.bold("mcphub search <query>")} to find servers.`);
+			}
+			process.exit(1);
+			return; // unreachable — narrows server to RegistryServer for TS
+		}
 
-    if (args.json) {
-      console.log(JSON.stringify(server, null, 2));
-      return;
-    }
+		if (asMcpConfig) {
+			console.log(JSON.stringify(buildMcpServerSnippet(server), null, 2));
+			return;
+		}
 
-    const verified = server.verified
-      ? pc.green("✔ verified")
-      : pc.dim("community");
+		if (args.json) {
+			console.log(JSON.stringify(server, null, 2));
+			return;
+		}
 
-    console.log();
-    console.log(`  ${pc.bold(pc.cyan(server.name))}  ${verified}`);
-    console.log(`  ${server.description}`);
-    console.log();
-    console.log(`  ${pc.bold("Package:")}   ${server.package}`);
-    console.log(`  ${pc.bold("Category:")}  ${server.category}`);
-    console.log(`  ${pc.bold("Author:")}    ${server.author}`);
+		const verified = server.verified ? pc.green("✔ verified") : pc.dim("community");
 
-    if (server.tags && server.tags.length > 0) {
-      console.log(`  ${pc.bold("Tags:")}      ${server.tags.join(", ")}`);
-    }
+		console.log();
+		console.log(`  ${pc.bold(pc.cyan(server.name))}  ${verified}`);
+		console.log(`  ${server.description}`);
+		console.log();
+		console.log(`  ${pc.bold("Package:")}   ${server.package}`);
+		console.log(`  ${pc.bold("Category:")}  ${server.category}`);
+		console.log(`  ${pc.bold("Author:")}    ${server.author}`);
 
-    if (server.links?.repo) {
-      console.log(`  ${pc.bold("Repo:")}      ${pc.dim(server.links.repo)}`);
-    }
+		if (server.tags && server.tags.length > 0) {
+			console.log(`  ${pc.bold("Tags:")}      ${server.tags.join(", ")}`);
+		}
 
-    // Config preview
-    console.log();
-    console.log(`  ${pc.bold("Config:")}`);
-    if (server.config.command) {
-      const cmdLine = [server.config.command, ...(server.config.args ?? [])].join(" ");
-      console.log(`    ${pc.dim("command:")} ${cmdLine}`);
-    }
-    if (server.config.url) {
-      console.log(`    ${pc.dim("url:")} ${server.config.url}`);
-    }
+		const bundles = listAllBundles()
+			.filter((b) => b.servers.includes(server.name))
+			.map((b) => b.name);
+		if (bundles.length > 0) {
+			console.log(`  ${pc.bold("Bundles:")}   ${bundles.join(", ")}`);
+		}
 
-    const envKeys = Object.keys(server.config.env ?? {});
-    if (envKeys.length > 0) {
-      console.log(`    ${pc.dim("env:")} ${envKeys.join(", ")}`);
-    }
+		if (server.links?.repo) {
+			console.log(`  ${pc.bold("Repo:")}      ${pc.dim(server.links.repo)}`);
+		}
 
-    console.log();
-    console.log(
-      pc.dim(
-        `  Run ${pc.bold("mcphub install " + server.name)} to add this server to your AI clients.\n`
-      )
-    );
-  },
+		// Config preview
+		console.log();
+		console.log(`  ${pc.bold("Config:")}`);
+		if (server.config.command) {
+			const cmdLine = [server.config.command, ...(server.config.args ?? [])].join(" ");
+			console.log(`    ${pc.dim("command:")} ${cmdLine}`);
+		}
+		if (server.config.url) {
+			console.log(`    ${pc.dim("url:")} ${server.config.url}`);
+		}
+
+		const envKeys = Object.keys(server.config.env ?? {});
+		if (envKeys.length > 0) {
+			console.log(`    ${pc.dim("env:")} ${envKeys.join(", ")}`);
+		}
+
+		console.log();
+		console.log(
+			pc.dim(
+				`  Run ${pc.bold(`mcphub install ${server.name}`)} to add this server to your AI clients.\n`,
+			),
+		);
+	},
 });

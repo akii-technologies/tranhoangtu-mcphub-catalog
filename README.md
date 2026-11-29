@@ -39,12 +39,15 @@ npx mcphub search postgres --category database --verified --json
 # Summarize registry categories
 npx mcphub categories --json
 
-# List all available servers (or filter by category, tag, source, or verified status)
+# List all available servers (or filter by category, tag, source, verified, env-free, or limit)
 npx mcphub list
 npx mcphub list --tag search --source npm --verified
+npx mcphub list --no-env --limit 10
+npx mcphub search database --no-env --limit 5
 
-# Show server details
+# Show server details or emit a ready-to-paste .mcp.json snippet
 npx mcphub info postgres
+npx mcphub info postgres --mcp-config
 
 # Inspect installed AI clients and configured servers
 npx mcphub status --detected --server github --json

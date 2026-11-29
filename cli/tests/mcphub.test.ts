@@ -7,7 +7,8 @@ import { getClientByType, getValidClientTypes } from "../src/clients/client-dete
 import { exportBundleConfig } from "../src/commands/bundle-command.js";
 import { summarizeCategories } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
-import { filterServers } from "../src/commands/list-command.js";
+import { buildMcpServerSnippet } from "../src/commands/info-command.js";
+import { filterServers, isNoEnvFlag, parsePositiveLimit } from "../src/commands/list-command.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
 import { diffClientConfigs, hasClientDiff } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
@@ -205,7 +206,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.12.0");
+	assert.equal(APP_VERSION, "0.13.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -872,4 +873,68 @@ test("exportPortableMcpServers and inspectClientStatus filter servers and detect
 		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
+});
+
+test("buildMcpServerSnippet, filterServers noEnv/limit, and parsePositiveLimit validate cleanly", () => {
+	const fetchServer = findServer("fetch");
+	assert.ok(fetchServer);
+	const snippet = buildMcpServerSnippet(fetchServer);
+	assert.deepEqual(Object.keys(snippet.mcpServers), ["fetch"]);
+	assert.deepEqual(snippet.mcpServers.fetch, fetchServer.config);
+
+	const sample = [
+		{
+			name: "zero-env-a",
+			package: "pkg-a",
+			source: "npm",
+			description: "Zero env A",
+			category: "web",
+			tags: [],
+			author: "test",
+			verified: true,
+			config: { command: "npx", args: ["-y", "pkg-a"] },
+		},
+		{
+			name: "zero-env-b",
+			package: "pkg-b",
+			source: "npm",
+			description: "Zero env B",
+			category: "web",
+			tags: [],
+			author: "test",
+			verified: true,
+			config: { command: "npx", args: ["-y", "pkg-b"], env: {} },
+		},
+		{
+			name: "with-env",
+			package: "pkg-c",
+			source: "npm",
+			description: "Requires token",
+			category: "web",
+			tags: [],
+			author: "test",
+			verified: true,
+			config: { command: "npx", args: ["-y", "pkg-c"], env: { API_KEY: "x" } },
+		},
+	];
+
+	assert.deepEqual(
+		filterServers(sample, { noEnv: true }).map((s) => s.name),
+		["zero-env-a", "zero-env-b"],
+	);
+	assert.deepEqual(
+		filterServers(sample, { noEnv: true, limit: 1 }).map((s) => s.name),
+		["zero-env-a"],
+	);
+
+	assert.equal(parsePositiveLimit(undefined), undefined);
+	assert.equal(parsePositiveLimit("  "), undefined);
+	assert.equal(parsePositiveLimit("5"), 5);
+	assert.throws(() => parsePositiveLimit("0"), /Invalid --limit value/);
+	assert.throws(() => parsePositiveLimit("abc"), /Invalid --limit value/);
+	assert.throws(() => parsePositiveLimit("-2"), /Invalid --limit value/);
+
+	assert.equal(isNoEnvFlag({ "no-env": false }), false);
+	assert.equal(isNoEnvFlag({ env: false, "no-env": false }), true);
+	assert.equal(isNoEnvFlag({ "no-env": true }), true);
 });

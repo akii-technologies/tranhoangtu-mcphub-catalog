@@ -9,10 +9,35 @@ export interface ListFilterOptions {
 	tag?: string;
 	source?: string;
 	verified?: boolean;
+	noEnv?: boolean;
+	limit?: number;
 }
 
 /**
- * Filters registry servers by category, tag, package source, or verified status.
+ * Parses a positive integer `--limit` argument or returns undefined when omitted.
+ */
+export function parsePositiveLimit(raw: string | undefined): number | undefined {
+	if (raw === undefined || raw.trim() === "") return undefined;
+	const trimmed = raw.trim();
+	if (!/^\d+$/.test(trimmed)) {
+		throw new Error(`Invalid --limit value: ${raw}. Expected a positive integer.`);
+	}
+	const parsed = Number.parseInt(trimmed, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 1) {
+		throw new Error(`Invalid --limit value: ${raw}. Expected a positive integer.`);
+	}
+	return parsed;
+}
+
+/**
+ * Resolves citty `--no-env` flag (mri sets `args.env = false` for `--no-*` flags).
+ */
+export function isNoEnvFlag(args: Record<string, unknown>): boolean {
+	return Boolean(args["no-env"] ?? args.noEnv) || args.env === false;
+}
+
+/**
+ * Filters registry servers by category, tag, package source, verified status, env requirement, and limit.
  */
 export function filterServers(
 	servers: RegistryServer[],
@@ -22,13 +47,19 @@ export function filterServers(
 	const tag = opts.tag?.trim().toLowerCase();
 	const source = opts.source?.trim().toLowerCase();
 
-	return servers.filter((s) => {
+	const matched = servers.filter((s) => {
 		if (category && s.category.toLowerCase() !== category) return false;
 		if (source && s.source.toLowerCase() !== source) return false;
 		if (opts.verified && !s.verified) return false;
 		if (tag && !(s.tags ?? []).some((t) => t.toLowerCase() === tag)) return false;
+		if (opts.noEnv && Object.keys(s.config.env ?? {}).length > 0) return false;
 		return true;
 	});
+
+	if (opts.limit !== undefined && opts.limit > 0) {
+		return matched.slice(0, opts.limit);
+	}
+	return matched;
 }
 
 export const listCommand = defineCommand({
@@ -57,12 +88,37 @@ export const listCommand = defineCommand({
 			description: "Only show verified servers",
 			default: false,
 		},
+		"no-env": {
+			type: "boolean",
+			description: "Only show servers requiring no environment variables",
+			default: false,
+		},
+		limit: {
+			type: "string",
+			description: "Maximum number of servers to return",
+			alias: "n",
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
 		},
 	},
 	run({ args }) {
+		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
+		let limit: number | undefined;
+		try {
+			limit = parsePositiveLimit(args.limit);
+		} catch (err) {
+			const message = (err as Error).message;
+			if (args.json) {
+				console.log(JSON.stringify({ error: message }, null, 2));
+			} else {
+				logger.error(message);
+			}
+			process.exit(1);
+			return;
+		}
+
 		const servers = listAllServers();
 
 		const filtered = filterServers(servers, {
@@ -70,6 +126,8 @@ export const listCommand = defineCommand({
 			tag: args.tag,
 			source: args.source,
 			verified: Boolean(args.verified),
+			noEnv,
+			limit,
 		});
 
 		if (args.json) {
@@ -79,7 +137,7 @@ export const listCommand = defineCommand({
 
 		if (filtered.length === 0) {
 			logger.warn(
-				args.category || args.tag || args.source || args.verified
+				args.category || args.tag || args.source || args.verified || noEnv
 					? "No servers matched the specified filters."
 					: "Registry is empty.",
 			);
