@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
-import { exportBundleConfig } from "../src/commands/bundle-command.js";
+import { exportBundleConfig, filterBundles } from "../src/commands/bundle-command.js";
 import { summarizeCategories } from "../src/commands/categories-command.js";
 import { runDoctor, shouldFailDoctor, validateFailOn } from "../src/commands/doctor-command.js";
 import { buildMcpServerSnippet } from "../src/commands/info-command.js";
@@ -206,7 +206,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.13.0");
+	assert.equal(APP_VERSION, "0.14.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -937,4 +937,35 @@ test("buildMcpServerSnippet, filterServers noEnv/limit, and parsePositiveLimit v
 	assert.equal(isNoEnvFlag({ "no-env": false }), false);
 	assert.equal(isNoEnvFlag({ env: false, "no-env": false }), true);
 	assert.equal(isNoEnvFlag({ "no-env": true }), true);
+});
+
+test("filterBundles and exportBundleConfig --include filter bundles and exported servers", () => {
+	const sampleBundles = [
+		{
+			name: "data-science",
+			description: "Data bundle",
+			category: "analytics",
+			servers: ["filesystem", "postgres", "fetch"],
+		},
+		{
+			name: "devops",
+			description: "Ops bundle",
+			category: "infrastructure",
+			servers: ["docker", "kubectl", "github"],
+		},
+	];
+
+	assert.deepEqual(
+		filterBundles(sampleBundles, { server: "POSTGRES" }).map((b) => b.name),
+		["data-science"],
+	);
+	assert.deepEqual(
+		filterBundles(sampleBundles, { category: "infrastructure" }).map((b) => b.name),
+		["devops"],
+	);
+	assert.deepEqual(filterBundles(sampleBundles, { server: "docker", category: "analytics" }), []);
+
+	const includedOnly = exportBundleConfig("web-developer", ["fetch"], ["github", "fetch", "git"]);
+	assert.ok(includedOnly);
+	assert.deepEqual(Object.keys(includedOnly.mcpServers).sort(), ["git", "github"]);
 });

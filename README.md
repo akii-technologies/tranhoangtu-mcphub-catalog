@@ -56,8 +56,9 @@ npx mcphub status --detected --server github --json
 npx mcphub doctor --fix-hints --json
 npx mcphub doctor --server postgres --fail-on error
 
-# Export a curated bundle as portable mcpServers JSON
+# Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
+npx mcphub bundle export web-developer --include github,fetch -o mcp-servers.json
 
 # Diff configured MCP servers between any two AI clients
 npx mcphub diff --left cursor --right vscode
@@ -80,6 +81,7 @@ npx mcphub uninstall filesystem
 npx mcphub list --json
 npx mcphub search database --json
 npx mcphub bundle list --json
+npx mcphub bundle list --server postgres --json
 
 # Show bundle contents before installing (or as JSON)
 npx mcphub bundle show devops --json

@@ -9,7 +9,7 @@ import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
-import type { ClientType, ServerEntry } from "../clients/types.js";
+import type { ClientType, RegistryBundle, ServerEntry } from "../clients/types.js";
 import { buildInstallPlan, installDirect } from "../core/direct-installer.js";
 import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
 import {
@@ -21,9 +21,39 @@ import {
 
 const VALID_CLIENTS = getValidClientTypes();
 
+/**
+ * Filters curated bundles by member server name or bundle category.
+ */
+export function filterBundles(
+	bundles: RegistryBundle[],
+	opts: { server?: string; category?: string },
+): RegistryBundle[] {
+	const wantServer = opts.server?.trim().toLowerCase();
+	const wantCategory = opts.category?.trim().toLowerCase();
+	return bundles.filter((b) => {
+		if (wantServer && !b.servers.some((s) => s.toLowerCase() === wantServer)) {
+			return false;
+		}
+		if (wantCategory && (b.category ?? "").toLowerCase() !== wantCategory) {
+			return false;
+		}
+		return true;
+	});
+}
+
 const listCmd = defineCommand({
 	meta: { name: "list", description: "List all available bundles" },
 	args: {
+		server: {
+			type: "string",
+			description: "Only list bundles containing this server",
+			alias: "s",
+		},
+		category: {
+			type: "string",
+			description: "Filter bundles by category",
+			alias: "c",
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -31,7 +61,10 @@ const listCmd = defineCommand({
 		},
 	},
 	async run({ args }) {
-		const bundles = listAllBundles();
+		const bundles = filterBundles(listAllBundles(), {
+			server: args.server,
+			category: args.category,
+		});
 		if (args.json) {
 			console.log(
 				JSON.stringify(
@@ -46,7 +79,13 @@ const listCmd = defineCommand({
 			return;
 		}
 		if (bundles.length === 0) {
-			console.log(pc.dim("  No bundles available."));
+			console.log(
+				pc.dim(
+					args.server || args.category
+						? "  No bundles matched the specified filters."
+						: "  No bundles available.",
+				),
+			);
 			return;
 		}
 
@@ -76,8 +115,14 @@ const showCmd = defineCommand({
 	async run({ args }) {
 		const bundle = findBundle(args.name);
 		if (!bundle) {
-			console.error(`${pc.red("✗")} Bundle "${args.name}" not found.`);
-			console.log(pc.dim("  Run 'mcphub bundle list' to see available bundles."));
+			if (args.json) {
+				console.log(
+					JSON.stringify({ error: `Bundle "${args.name}" not found.`, bundle: args.name }, null, 2),
+				);
+			} else {
+				console.error(`${pc.red("✗")} Bundle "${args.name}" not found.`);
+				console.log(pc.dim("  Run 'mcphub bundle list' to see available bundles."));
+			}
 			process.exit(1);
 		}
 
@@ -318,15 +363,18 @@ export interface ExportedBundleConfig {
 export function exportBundleConfig(
 	bundleName: string,
 	exclude: string[] = [],
+	include: string[] = [],
 ): ExportedBundleConfig | null {
 	const bundle = findBundle(bundleName);
 	if (!bundle) return null;
 
 	const excludeSet = new Set(exclude.map((s) => s.trim()).filter(Boolean));
+	const includeSet = new Set(include.map((s) => s.trim()).filter(Boolean));
 	const mcpServers: Record<string, ServerEntry> = {};
 	const unresolvedServers: string[] = [];
 
 	for (const serverName of bundle.servers) {
+		if (includeSet.size > 0 && !includeSet.has(serverName)) continue;
 		if (excludeSet.has(serverName)) continue;
 		const server = findServer(serverName);
 		if (!server) {
@@ -360,6 +408,10 @@ const exportCmd = defineCommand({
 			description: "Write exported mcpServers JSON to a file instead of stdout",
 			alias: "o",
 		},
+		include: {
+			type: "string",
+			description: "Comma-separated server names to include exclusively",
+		},
 		exclude: {
 			type: "string",
 			description: "Comma-separated server names to omit from export",
@@ -371,8 +423,9 @@ const exportCmd = defineCommand({
 		},
 	},
 	async run({ args }) {
+		const includeList = args.include ? (args.include as string).split(",") : [];
 		const excludeList = args.exclude ? (args.exclude as string).split(",") : [];
-		const exported = exportBundleConfig(args.name, excludeList);
+		const exported = exportBundleConfig(args.name, excludeList, includeList);
 		if (!exported) {
 			const msg = `Bundle "${args.name}" not found.`;
 			if (args.json) {
