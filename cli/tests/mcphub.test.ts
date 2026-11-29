@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
 import { inspectClientStatus } from "../src/commands/status-command.js";
+import { runDoctor } from "../src/commands/doctor-command.js";
 import { installDirect } from "../src/core/direct-installer.js";
 import { uninstallDirect } from "../src/core/direct-uninstaller.js";
 import { findBundle, findServer, resolveBundleServers, searchServers } from "../src/core/registry-loader.js";
@@ -20,6 +21,8 @@ test("supported client registry includes zed and gemini-cli", () => {
 		"claude-code",
 		"zed",
 		"gemini-cli",
+		"roo-code",
+		"opencode",
 	] as const) {
 		assert.ok(types.includes(expected), `missing client ${expected}`);
 	}
@@ -182,9 +185,97 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.2.0");
+	assert.equal(APP_VERSION, "0.3.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
 	);
+});
+
+test("RooCodeClient and OpenCodeClient read/write expected config formats", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-wave3-clients-"));
+	const prevHome = process.env["HOME"];
+	const prevUserProfile = process.env["USERPROFILE"];
+	const prevAppData = process.env["APPDATA"];
+	const prevXdg = process.env["XDG_CONFIG_HOME"];
+	process.env["HOME"] = tmpHome;
+	process.env["USERPROFILE"] = tmpHome;
+	process.env["APPDATA"] = path.join(tmpHome, "AppData");
+	process.env["XDG_CONFIG_HOME"] = path.join(tmpHome, ".config");
+
+	try {
+		const roo = getClientByType("roo-code");
+		const opencode = getClientByType("opencode");
+		const entry = { command: "npx", args: ["-y", "agent-qa"], env: { API_KEY: "real-secret" } };
+
+		roo.addServer("agent-qa", entry);
+		opencode.addServer("agent-qa", entry);
+		opencode.addServer("remote-srv", { type: "http", url: "https://mcp.example.com/sse" });
+
+		assert.deepEqual(roo.listServers()["agent-qa"], entry);
+		assert.deepEqual(opencode.listServers()["agent-qa"], entry);
+		assert.deepEqual(opencode.listServers()["remote-srv"], {
+			type: "http",
+			url: "https://mcp.example.com/sse",
+		});
+
+		const openRaw = JSON.parse(
+			fs.readFileSync(path.join(tmpHome, ".config", "opencode", "opencode.json"), "utf-8"),
+		);
+		assert.equal(openRaw.mcp["agent-qa"].type, "local");
+		assert.deepEqual(openRaw.mcp["agent-qa"].command, ["npx", "-y", "agent-qa"]);
+		assert.equal(openRaw.mcp["remote-srv"].type, "remote");
+
+		assert.throws(() => opencode.addServer("__proto__", entry), /Invalid server name/);
+		opencode.removeServer("remote-srv");
+		assert.equal(opencode.listServers()["remote-srv"], undefined);
+	} finally {
+		if (prevHome === undefined) delete process.env["HOME"];
+		else process.env["HOME"] = prevHome;
+		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
+		else process.env["USERPROFILE"] = prevUserProfile;
+		if (prevAppData === undefined) delete process.env["APPDATA"];
+		else process.env["APPDATA"] = prevAppData;
+		if (prevXdg === undefined) delete process.env["XDG_CONFIG_HOME"];
+		else process.env["XDG_CONFIG_HOME"] = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("runDoctor detects healthy executables, missing binaries, bad URLs, and placeholder env vars", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-doctor-"));
+	const prevHome = process.env["HOME"];
+	const prevUserProfile = process.env["USERPROFILE"];
+	process.env["HOME"] = tmpHome;
+	process.env["USERPROFILE"] = tmpHome;
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("ok-node", { command: process.execPath, args: ["--version"] });
+		gemini.addServer("missing-bin", {
+			command: "definitely-not-on-path-xyz-123",
+			env: { TOKEN: "<YOUR_TOKEN>" },
+		});
+		gemini.addServer("bad-url", { type: "http", url: "ftp://invalid.local" });
+
+		const report = runDoctor("gemini-cli");
+		assert.equal(report.checkedClients, 1);
+		assert.equal(report.detectedClients, 1);
+		assert.equal(report.totalServers, 3);
+		assert.equal(report.healthy, 1);
+		assert.equal(report.warnings, 1);
+		assert.equal(report.errors, 1);
+
+		const byName = new Map(report.clients[0]?.servers.map((s) => [s.name, s]));
+		assert.equal(byName.get("ok-node")?.status, "healthy");
+		assert.equal(byName.get("missing-bin")?.status, "warning");
+		assert.equal(byName.get("missing-bin")?.issues.length, 2);
+		assert.equal(byName.get("bad-url")?.status, "error");
+	} finally {
+		if (prevHome === undefined) delete process.env["HOME"];
+		else process.env["HOME"] = prevHome;
+		if (prevUserProfile === undefined) delete process.env["USERPROFILE"];
+		else process.env["USERPROFILE"] = prevUserProfile;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

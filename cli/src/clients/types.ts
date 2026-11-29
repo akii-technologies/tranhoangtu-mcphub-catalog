@@ -6,7 +6,9 @@ export type ClientType =
   | "windsurf"
   | "claude-code"
   | "zed"
-  | "gemini-cli";
+  | "gemini-cli"
+  | "roo-code"
+  | "opencode";
 
 // MCP server entry stored in client config files
 export interface ServerEntry {

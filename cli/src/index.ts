@@ -8,6 +8,7 @@ import { installCommand } from "./commands/install-command.js";
 import { bundleCommand } from "./commands/bundle-command.js";
 import { uninstallCommand } from "./commands/uninstall-command.js";
 import { statusCommand } from "./commands/status-command.js";
+import { doctorCommand } from "./commands/doctor-command.js";
 
 const main = defineCommand({
   meta: {
@@ -23,6 +24,7 @@ const main = defineCommand({
     uninstall: uninstallCommand,
     remove: uninstallCommand,
     status: statusCommand,
+    doctor: doctorCommand,
     bundle: bundleCommand,
   },
 });

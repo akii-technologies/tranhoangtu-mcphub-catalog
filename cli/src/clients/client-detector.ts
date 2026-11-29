@@ -5,6 +5,8 @@ import { WindsurfClient } from "./windsurf-client.js";
 import { ClaudeCodeClient } from "./claude-code-client.js";
 import { ZedClient } from "./zed-client.js";
 import { GeminiCliClient } from "./gemini-cli-client.js";
+import { RooCodeClient } from "./roo-code-client.js";
+import { OpenCodeClient } from "./opencode-client.js";
 import type { ClientHandler, ClientType } from "./types.js";
 
 // All supported client handlers in detection order
@@ -16,6 +18,8 @@ const ALL_CLIENTS: ClientHandler[] = [
   new ClaudeCodeClient(),
   new ZedClient(),
   new GeminiCliClient(),
+  new RooCodeClient(),
+  new OpenCodeClient(),
 ];
 
 /**

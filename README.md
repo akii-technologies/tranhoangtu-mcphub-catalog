@@ -14,7 +14,7 @@ Setting up MCP servers means finding the right packages, figuring out config for
 
 - **43+ curated servers** — Verified and community-contributed configs ready to install in one command
 - **5 bundles** — Pre-built collections by use case (web-dev, data-science, devops, full-stack, productivity)
-- **7 AI clients** — Claude Desktop, VS Code, Cursor, Windsurf, Claude Code, Zed, Gemini CLI
+- **9 AI clients** — Claude Desktop, VS Code, Cursor, Windsurf, Claude Code, Zed, Gemini CLI, Roo Code, OpenCode
 - **Auto-discovery** — Plus servers auto-discovered weekly by the `discover.yml` workflow
 - **Zero config** — Works instantly with `npx`, no global install needed
 
@@ -38,6 +38,9 @@ npx mcphub info postgres
 
 # Inspect installed AI clients and configured servers
 npx mcphub status --json
+
+# Check installed AI client configs for missing binaries, bad URLs, or placeholder env vars
+npx mcphub doctor --json
 
 # Remove a server from AI clients
 npx mcphub uninstall filesystem
@@ -92,6 +95,8 @@ The index is built locally with `build-index.ts` (`npm run build:index`). mcphub
 | Claude Code | `~/.claude/settings.json` | `mcpServers` |
 | Zed | `~/.config/zed/settings.json` | `context_servers` |
 | Gemini CLI | `~/.gemini/settings.json` | `mcpServers` |
+| Roo Code | `<AppData>/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | `mcpServers` |
+| OpenCode | `~/.config/opencode/opencode.json` (`{ type: "local"\|"remote" }`) | `mcp` |
 
 ## With mcpman
 
