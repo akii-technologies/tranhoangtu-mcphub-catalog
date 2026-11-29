@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
-import { exportBundleConfig, filterBundles } from "../src/commands/bundle-command.js";
+import {
+	buildBundleMcpSnippet,
+	exportBundleConfig,
+	filterBundles,
+} from "../src/commands/bundle-command.js";
 import {
 	filterAndSortCategories,
 	parseCategorySort,
@@ -237,7 +241,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.21.0");
+	assert.equal(APP_VERSION, "0.22.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1261,4 +1265,32 @@ test("parseClientFilter, parseEnvOverrides, and applyServerEnv handle multi-clie
 	const updated = applyServerEnv(orig, envMap);
 	assert.deepEqual(updated.env, { MODE: "strict", EXISTING: "1", TOKEN: "abc=123" });
 	assert.deepEqual(orig.env, { MODE: "dev", EXISTING: "1" });
+});
+
+test("buildBundleMcpSnippet creates a multi-server mcpServers payload without mutating inputs", () => {
+	const snippet = buildBundleMcpSnippet([
+		{
+			name: "github",
+			description: "GitHub MCP",
+			package: "@modelcontextprotocol/server-github",
+			source: "npm",
+			category: "dev",
+			author: "MCP",
+			verified: true,
+			config: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] },
+		},
+		{
+			name: "fetch",
+			description: "Fetch MCP",
+			package: "mcp-server-fetch",
+			source: "pypi",
+			category: "web",
+			author: "MCP",
+			verified: true,
+			config: { command: "uvx", args: ["mcp-server-fetch"] },
+		},
+	]);
+	assert.deepEqual(Object.keys(snippet.mcpServers), ["github", "fetch"]);
+	assert.equal(snippet.mcpServers.github?.command, "npx");
+	assert.equal(snippet.mcpServers.fetch?.command, "uvx");
 });

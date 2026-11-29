@@ -75,8 +75,8 @@ npx mcphub export --format mcp-servers --server github,fetch -o mcp-servers.json
 npx mcphub import mcp-servers.json --server github --dry-run --json
 npx mcphub import mcphub-snapshot.json --overwrite --json
 
-# Remove a server from AI clients (add --exit-code to fail if not installed)
-npx mcphub uninstall filesystem --exit-code
+# Remove a server from AI clients (supports comma-separated --client and --exit-code)
+npx mcphub uninstall filesystem --client cursor,vscode --exit-code
 
 # Summarize registry categories with optional search, env filter, sorting, and limit
 npx mcphub categories --sort count --no-env --limit 5 --json
@@ -87,8 +87,9 @@ npx mcphub search database --json
 npx mcphub bundle list --json
 npx mcphub bundle list --server postgres --json
 
-# Show bundle contents before installing (or as JSON)
+# Show bundle contents before installing (or as JSON / ready-to-paste .mcp.json snippet)
 npx mcphub bundle show devops --json
+npx mcphub bundle show devops --mcp-config
 ```
 
 ## Available Bundles

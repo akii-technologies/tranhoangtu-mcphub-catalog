@@ -4,6 +4,7 @@ import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
 import { buildUninstallPlan, uninstallDirect } from "../core/direct-uninstaller.js";
 import { logger } from "../utils/logger.js";
+import { parseClientFilter } from "./install-command.js";
 
 const VALID_CLIENTS: ClientType[] = getValidClientTypes();
 
@@ -34,7 +35,7 @@ export const uninstallCommand = defineCommand({
 		},
 		client: {
 			type: "string",
-			description: `Target a specific client (${VALID_CLIENTS.join(", ")})`,
+			description: `Target client(s), comma-separated (${VALID_CLIENTS.join(", ")})`,
 			alias: "c",
 		},
 		"dry-run": {
@@ -55,25 +56,28 @@ export const uninstallCommand = defineCommand({
 	},
 	run({ args }) {
 		const serverName = args.server as string;
-		const targetClient = args.client as ClientType | undefined;
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
 		const exitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
 		const asJson = Boolean(args.json);
 
-		if (targetClient && !VALID_CLIENTS.includes(targetClient)) {
-			const msg = `Unknown client: ${targetClient}. Valid options: ${VALID_CLIENTS.join(", ")}`;
+		let targetClients: ClientType[] = [];
+		try {
+			targetClients = parseClientFilter(args.client as string | undefined, VALID_CLIENTS);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
 			if (asJson) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
-				logger.error(
-					`Unknown client: ${pc.bold(targetClient)}. Valid options: ${VALID_CLIENTS.join(", ")}`,
-				);
+				logger.error(msg);
 			}
 			process.exit(1);
 		}
 
 		if (isDryRun) {
-			const plan = buildUninstallPlan(serverName, targetClient);
+			const plan =
+				targetClients.length > 0
+					? targetClients.flatMap((c) => buildUninstallPlan(serverName, c))
+					: buildUninstallPlan(serverName);
 			if (asJson) {
 				console.log(
 					JSON.stringify(
@@ -115,7 +119,10 @@ export const uninstallCommand = defineCommand({
 			return;
 		}
 
-		const results = uninstallDirect(serverName, targetClient);
+		const results =
+			targetClients.length > 0
+				? targetClients.flatMap((c) => uninstallDirect(serverName, c))
+				: uninstallDirect(serverName);
 		if (asJson) {
 			console.log(
 				JSON.stringify(

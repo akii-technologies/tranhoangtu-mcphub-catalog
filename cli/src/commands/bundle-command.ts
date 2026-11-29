@@ -9,7 +9,7 @@ import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
-import type { ClientType, RegistryBundle, ServerEntry } from "../clients/types.js";
+import type { ClientType, RegistryBundle, RegistryServer, ServerEntry } from "../clients/types.js";
 import { buildInstallPlan, installDirect } from "../core/direct-installer.js";
 import { delegateToMcpman, isMcpmanInstalled } from "../core/mcpman-bridge.js";
 import {
@@ -39,6 +39,19 @@ export function filterBundles(
 		}
 		return true;
 	});
+}
+
+/**
+ * Builds a portable `.mcp.json` `{ mcpServers }` snippet for all resolved servers in a bundle.
+ */
+export function buildBundleMcpSnippet(servers: RegistryServer[]): {
+	mcpServers: Record<string, ServerEntry>;
+} {
+	const mcpServers: Record<string, ServerEntry> = {};
+	for (const s of servers) {
+		mcpServers[s.name] = s.config;
+	}
+	return { mcpServers };
 }
 
 const listCmd = defineCommand({
@@ -106,6 +119,11 @@ const showCmd = defineCommand({
 			description: "Bundle name",
 			required: true,
 		},
+		"mcp-config": {
+			type: "boolean",
+			description: "Output ready-to-paste .mcp.json snippet for all resolved servers",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -113,9 +131,10 @@ const showCmd = defineCommand({
 		},
 	},
 	async run({ args }) {
+		const asMcpConfig = Boolean(args["mcp-config"] ?? (args as Record<string, unknown>).mcpConfig);
 		const bundle = findBundle(args.name);
 		if (!bundle) {
-			if (args.json) {
+			if (args.json || asMcpConfig) {
 				console.log(
 					JSON.stringify({ error: `Bundle "${args.name}" not found.`, bundle: args.name }, null, 2),
 				);
@@ -127,6 +146,10 @@ const showCmd = defineCommand({
 		}
 
 		const servers = resolveBundleServers(bundle);
+		if (asMcpConfig) {
+			console.log(JSON.stringify(buildBundleMcpSnippet(servers), null, 2));
+			return;
+		}
 		if (args.json) {
 			const resolvedNames = new Set(servers.map((s) => s.name));
 			console.log(
