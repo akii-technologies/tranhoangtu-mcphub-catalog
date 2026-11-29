@@ -16,6 +16,13 @@ export interface InspectClientStatusOptions {
 	server?: string;
 }
 
+export function hasStatusFailure(entries: ClientStatusEntry[], requireServer?: string): boolean {
+	if (requireServer?.trim()) {
+		return entries.length === 0;
+	}
+	return !entries.some((entry) => entry.detected);
+}
+
 /**
  * Inspects installed AI clients and returns configured MCP server names per client.
  */
@@ -70,6 +77,12 @@ export const statusCommand = defineCommand({
 			type: "boolean",
 			description: "Output raw JSON",
 		},
+		"exit-code": {
+			type: "boolean",
+			description:
+				"Exit with code 1 when no detected clients match (or when --server is not installed)",
+			default: false,
+		},
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
@@ -88,10 +101,14 @@ export const statusCommand = defineCommand({
 			process.exit(1);
 		}
 
+		const serverArg = typeof args.server === "string" ? args.server : undefined;
 		const entries = inspectClientStatus(targetClient, {
 			onlyDetected: Boolean(args.detected),
-			server: typeof args.server === "string" ? args.server : undefined,
+			server: serverArg,
 		});
+		if (args["exit-code"] && hasStatusFailure(entries, serverArg)) {
+			process.exitCode = 1;
+		}
 		if (args.json) {
 			console.log(JSON.stringify(entries, null, 2));
 			return;

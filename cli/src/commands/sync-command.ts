@@ -2,9 +2,13 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
-import { syncClientServers } from "../core/client-syncer.js";
+import { type SyncReport, syncClientServers } from "../core/client-syncer.js";
 
 const VALID_CLIENTS = getValidClientTypes();
+
+export function hasSyncDrift(report: SyncReport): boolean {
+	return report.targets.some((target) => target.synced.length > 0 || target.pruned.length > 0);
+}
 
 export const syncCommand = defineCommand({
 	meta: {
@@ -43,6 +47,12 @@ export const syncCommand = defineCommand({
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
+			default: false,
+		},
+		"exit-code": {
+			type: "boolean",
+			description:
+				"Exit with code 1 when target clients have pending or applied sync/prune changes",
 			default: false,
 		},
 	},
@@ -88,6 +98,9 @@ export const syncCommand = defineCommand({
 			return fail(err instanceof Error ? err.message : String(err));
 		}
 
+		if (args["exit-code"] && hasSyncDrift(report)) {
+			process.exitCode = 1;
+		}
 		if (isJson) {
 			console.log(JSON.stringify(report, null, 2));
 			return;

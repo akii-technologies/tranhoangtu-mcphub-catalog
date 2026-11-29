@@ -49,8 +49,8 @@ npx mcphub search database --no-env --sort verified --limit 5
 npx mcphub info postgres
 npx mcphub info postgres --mcp-config
 
-# Inspect installed AI clients and configured servers
-npx mcphub status --detected --server github --json
+# Inspect installed AI clients and configured servers (add --exit-code for CI health checks)
+npx mcphub status --detected --server github --json --exit-code
 
 # Check installed AI client configs for missing binaries, bad URLs, placeholder/plaintext env vars
 npx mcphub doctor --fix-hints --detected --unhealthy --json
@@ -65,7 +65,7 @@ npx mcphub diff --left cursor --right vscode --server github,postgres --only-cha
 npx mcphub diff --left cursor --right vscode --json --exit-code
 
 # Sync configured MCP servers from one client to all other detected clients (or --to <client>)
-npx mcphub sync --from cursor --dry-run
+npx mcphub sync --from cursor --dry-run --exit-code
 npx mcphub sync --from cursor --to opencode --server github,fetch --prune
 
 # Export & import portable server snapshots or standard mcpServers JSON files

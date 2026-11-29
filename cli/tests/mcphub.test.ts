@@ -25,7 +25,8 @@ import {
 	parseServerSort,
 	sortServers,
 } from "../src/commands/list-command.js";
-import { inspectClientStatus } from "../src/commands/status-command.js";
+import { hasStatusFailure, inspectClientStatus } from "../src/commands/status-command.js";
+import { hasSyncDrift } from "../src/commands/sync-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
 import {
 	applyOnlyChanged,
@@ -229,7 +230,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.18.0");
+	assert.equal(APP_VERSION, "0.19.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1154,4 +1155,53 @@ test("parseServerSort, sortServers, and filterServers sort before applying limit
 
 	const [first, second] = sortServers(all, "name");
 	assert.ok(first && second && first.name.localeCompare(second.name) <= 0);
+});
+
+test("hasStatusFailure and hasSyncDrift detect missing servers and sync drift cleanly", () => {
+	assert.equal(
+		hasStatusFailure([
+			{ client: "cursor", displayName: "Cursor", detected: false, servers: [] },
+			{ client: "vscode", displayName: "VS Code", detected: true, servers: ["github"] },
+		]),
+		false,
+	);
+	assert.equal(
+		hasStatusFailure([{ client: "cursor", displayName: "Cursor", detected: false, servers: [] }]),
+		true,
+	);
+	assert.equal(hasStatusFailure([], "github"), true);
+	assert.equal(
+		hasStatusFailure(
+			[{ client: "cursor", displayName: "Cursor", detected: true, servers: ["github"] }],
+			"github",
+		),
+		false,
+	);
+
+	assert.equal(
+		hasSyncDrift({
+			from: "cursor",
+			sourceServerCount: 1,
+			dryRun: true,
+			overwrite: false,
+			prune: false,
+			targets: [
+				{ client: "vscode", displayName: "VS Code", synced: [], skipped: ["a"], pruned: [] },
+			],
+		}),
+		false,
+	);
+	assert.equal(
+		hasSyncDrift({
+			from: "cursor",
+			sourceServerCount: 1,
+			dryRun: true,
+			overwrite: false,
+			prune: true,
+			targets: [
+				{ client: "vscode", displayName: "VS Code", synced: [], skipped: [], pruned: ["old"] },
+			],
+		}),
+		true,
+	);
 });
