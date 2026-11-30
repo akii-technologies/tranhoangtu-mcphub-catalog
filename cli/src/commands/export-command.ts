@@ -14,6 +14,14 @@ export function isEmptyExport(serverCount: number): boolean {
 	return serverCount <= 0;
 }
 
+export function parseExportServerList(raw: unknown): string[] {
+	if (typeof raw !== "string") return [];
+	return raw
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
+}
+
 function failExport(msg: string, asJson: boolean): never {
 	if (asJson) {
 		console.log(JSON.stringify({ error: msg }, null, 2));
@@ -37,6 +45,10 @@ export const exportCommand = defineCommand({
 		server: {
 			type: "string",
 			description: "Comma-separated list of server names to include in export",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated list of server names to omit from export",
 		},
 		format: {
 			type: "string",
@@ -72,18 +84,19 @@ export const exportCommand = defineCommand({
 			failExport(`Unknown format "${format}". Valid options: ${VALID_FORMATS.join(", ")}`, asJson);
 		}
 
-		const rawServers = typeof args.server === "string" ? args.server : "";
-		const servers = rawServers
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean);
-		const opts = servers.length > 0 ? { servers } : {};
+		const servers = parseExportServerList(args.server);
+		const excludeServers = parseExportServerList(args.exclude);
+		const opts = {
+			...(servers.length > 0 ? { servers } : {}),
+			...(excludeServers.length > 0 ? { excludeServers } : {}),
+		};
 
-		if (format === "mcp-servers") {
-			const portable = exportPortableMcpServers(client, opts);
-			const payload = { mcpServers: portable.mcpServers };
+		const emitExportResult = (
+			payload: unknown,
+			serverCount: number,
+			formatFileMessage: (targetPath: string) => string,
+		): void => {
 			const serialized = `${JSON.stringify(payload, null, asJson ? 0 : 2)}\n`;
-
 			if (args.output) {
 				const targetPath = path.resolve(args.output);
 				fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -91,43 +104,33 @@ export const exportCommand = defineCommand({
 				if (asJson) {
 					console.log(serialized.trim());
 				} else {
-					console.log(
-						`\n${pc.green("✓")} Exported ${pc.bold(String(portable.serverCount))} servers (mcpServers format) to ${pc.cyan(targetPath)}\n`,
-					);
+					console.log(`\n${pc.green("✓")} ${formatFileMessage(targetPath)}\n`);
 				}
-				return;
+			} else {
+				process.stdout.write(serialized);
 			}
-
-			process.stdout.write(serialized);
-			if (exitCode && isEmptyExport(portable.serverCount)) {
+			if (exitCode && isEmptyExport(serverCount)) {
 				process.exitCode = 1;
 			}
+		};
+
+		if (format === "mcp-servers") {
+			const portable = exportPortableMcpServers(client, opts);
+			emitExportResult(
+				{ mcpServers: portable.mcpServers },
+				portable.serverCount,
+				(targetPath) =>
+					`Exported ${pc.bold(String(portable.serverCount))} servers (mcpServers format) to ${pc.cyan(targetPath)}`,
+			);
 			return;
 		}
 
 		const snapshot = exportClientConfigs(client, opts);
-		const serialized = `${JSON.stringify(snapshot, null, asJson ? 0 : 2)}\n`;
-
-		if (args.output) {
-			const targetPath = path.resolve(args.output);
-			fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-			fs.writeFileSync(targetPath, serialized, "utf-8");
-			if (asJson) {
-				console.log(serialized.trim());
-			} else {
-				console.log(
-					`\n${pc.green("✓")} Exported ${pc.bold(String(snapshot.serverCount))} servers from ${Object.keys(snapshot.clients).length} client(s) to ${pc.cyan(targetPath)}\n`,
-				);
-			}
-			if (exitCode && isEmptyExport(snapshot.serverCount)) {
-				process.exitCode = 1;
-			}
-			return;
-		}
-
-		process.stdout.write(serialized);
-		if (exitCode && isEmptyExport(snapshot.serverCount)) {
-			process.exitCode = 1;
-		}
+		emitExportResult(
+			snapshot,
+			snapshot.serverCount,
+			(targetPath) =>
+				`Exported ${pc.bold(String(snapshot.serverCount))} servers from ${Object.keys(snapshot.clients).length} client(s) to ${pc.cyan(targetPath)}`,
+		);
 	},
 });

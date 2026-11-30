@@ -43,6 +43,7 @@ function isValidServerEntry(value: unknown): value is ServerEntry {
 
 export interface ExportOptions {
 	servers?: string[];
+	excludeServers?: string[];
 }
 
 export interface PortableMcpServersSnapshot {
@@ -68,6 +69,10 @@ export function exportClientConfigs(
 		options.servers && options.servers.length > 0
 			? new Set(options.servers.map((s) => s.trim()).filter(Boolean))
 			: null;
+	const serverExclude =
+		options.excludeServers && options.excludeServers.length > 0
+			? new Set(options.excludeServers.map((s) => s.trim()).filter(Boolean))
+			: null;
 
 	const targetTypes = clientFilter
 		? [clientFilter]
@@ -81,10 +86,11 @@ export function exportClientConfigs(
 		const servers: Record<string, ServerEntry> = {};
 		for (const [name, entry] of Object.entries(rawServers)) {
 			if (serverAllow && !serverAllow.has(name)) continue;
+			if (serverExclude?.has(name)) continue;
 			servers[name] = entry;
 		}
 		const names = Object.keys(servers);
-		if (names.length > 0 || (clientFilter && !serverAllow)) {
+		if (names.length > 0 || (clientFilter && !serverAllow && !serverExclude)) {
 			clients[type] = servers;
 			serverCount += names.length;
 		}

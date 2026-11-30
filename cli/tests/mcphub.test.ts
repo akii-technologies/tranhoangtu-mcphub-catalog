@@ -24,7 +24,7 @@ import {
 	shouldFailDoctor,
 	validateFailOn,
 } from "../src/commands/doctor-command.js";
-import { isEmptyExport } from "../src/commands/export-command.js";
+import { isEmptyExport, parseExportServerList } from "../src/commands/export-command.js";
 import { filterImportSnapshot } from "../src/commands/import-command.js";
 import { buildEnvTemplate, buildMcpServerSnippet } from "../src/commands/info-command.js";
 import {
@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.29.0");
+	assert.equal(APP_VERSION, "0.30.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1603,6 +1603,57 @@ test("inspectClientStatus supports multi-client arrays, comma-separated --server
 		assert.deepEqual(multiServer[1]?.servers, ["postgres"]);
 		assert.equal(hasStatusFailure(multiServer, "github,postgres"), false);
 		assert.equal(hasStatusFailure([], "github,postgres"), true);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("exportClientConfigs and exportPortableMcpServers support excludeServers and parseExportServerList", () => {
+	assert.deepEqual(parseExportServerList(" github, fetch , , "), ["github", "fetch"]);
+	assert.deepEqual(parseExportServerList(undefined), []);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-export-excl-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("github", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-github"],
+		});
+		gemini.addServer("fetch", { command: "uvx", args: ["mcp-server-fetch"] });
+		gemini.addServer("memory", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-memory"],
+		});
+
+		const snap = exportClientConfigs("gemini-cli", { excludeServers: ["memory"] });
+		assert.equal(snap.serverCount, 2);
+		assert.deepEqual(Object.keys(snap.clients["gemini-cli"] ?? {}).sort(), ["fetch", "github"]);
+
+		const portable = exportPortableMcpServers("gemini-cli", {
+			servers: ["github", "memory"],
+			excludeServers: ["memory"],
+		});
+		assert.equal(portable.serverCount, 1);
+		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
+		assert.equal(isEmptyExport(0), true);
+		assert.equal(APP_VERSION, "0.30.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
