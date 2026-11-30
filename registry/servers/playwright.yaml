@@ -1,0 +1,15 @@
+name: playwright
+package: "@playwright/mcp"
+source: npm
+description: "Browser automation with Microsoft Playwright using fast, structured accessibility snapshots"
+category: web
+tags: [playwright, browser, automation, scraping, testing]
+author: microsoft
+verified: true
+config:
+  command: npx
+  args: ["-y", "@playwright/mcp"]
+  env: {}
+links:
+  repo: "https://github.com/microsoft/playwright-mcp"
+  homepage: "https://playwright.dev"

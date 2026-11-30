@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
+import { auditCommand } from "../src/commands/audit-command.js";
 import {
 	buildBundleEnvTemplate,
 	buildBundleMcpSnippet,
@@ -77,6 +78,14 @@ import {
 	resolveBundleServers,
 	searchServers,
 } from "../src/core/registry-loader.js";
+import {
+	auditServerEntry,
+	extractUnpinnedPackage,
+	isInsecureRemoteHttp,
+	parseAuditSeverity,
+	runSecurityAudit,
+	shouldFailAudit,
+} from "../src/core/security-auditor.js";
 import { APP_VERSION, REGISTRY_REMOTE_URL } from "../src/utils/constants.js";
 
 test("supported client registry includes zed and gemini-cli", () => {
@@ -254,7 +263,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.41.0");
+	assert.equal(APP_VERSION, "0.42.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1672,7 +1681,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.41.0");
+		assert.equal(APP_VERSION, "0.42.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1906,7 +1915,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.41.0");
+	assert.equal(APP_VERSION, "0.42.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1976,7 +1985,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.41.0");
+	assert.equal(APP_VERSION, "0.42.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2024,7 +2033,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.41.0");
+	assert.equal(APP_VERSION, "0.42.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2085,4 +2094,117 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 	assert.equal(hasImportedChanges({ totalImported: 3 }), true);
 	assert.equal(importCommand.args["exit-code"]?.type, "boolean");
 	assert.equal(importCommand.args["exit-code"]?.default, false);
+});
+
+test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
+	assert.equal(APP_VERSION, "0.42.0");
+	assert.equal(auditCommand.meta?.name, "audit");
+	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
+	assert.equal(parseAuditSeverity("HIGH"), "high");
+	assert.throws(() => parseAuditSeverity("critical"), /Invalid severity/);
+
+	assert.equal(isInsecureRemoteHttp("http://mcp.example.com/sse"), true);
+	assert.equal(isInsecureRemoteHttp("http://localhost:8080/mcp"), false);
+	assert.equal(isInsecureRemoteHttp("https://mcp.example.com/sse"), false);
+
+	assert.equal(extractUnpinnedPackage("npx", ["-y", "@playwright/mcp"]), "@playwright/mcp");
+	assert.equal(extractUnpinnedPackage("npx", ["-y", "@playwright/mcp@0.0.86"]), null);
+	assert.equal(extractUnpinnedPackage("uvx", ["mcp-server-git"]), null);
+
+	const syntheticGithubToken = ["ghp", "AuditSecretToken0123456789abcdef0123"].join("_");
+	const risky = auditServerEntry("custom-risky", {
+		command: "npx",
+		args: ["-y", "custom-mcp", "/", `--token=${syntheticGithubToken}`],
+		env: { GITHUB_TOKEN: syntheticGithubToken },
+	});
+	const codes = risky.findings.map((f) => f.code);
+	assert.ok(codes.includes("plaintext-secret-env"));
+	assert.ok(codes.includes("plaintext-secret-arg"));
+	assert.ok(codes.includes("broad-filesystem-root"));
+	assert.ok(codes.includes("unpinned-npx-package"));
+	assert.ok(codes.includes("unverified-registry-entry"));
+	assert.equal(risky.verifiedInRegistry, false);
+	assert.equal(risky.highestSeverity, "high");
+	assert.ok(risky.score < 50);
+
+	const cleanPinned = auditServerEntry("playwright", {
+		command: "npx",
+		args: ["-y", "@playwright/mcp@0.0.86"],
+		env: { API_KEY: "${MY_PLAYWRIGHT_KEY}" },
+	});
+	assert.equal(cleanPinned.verifiedInRegistry, true);
+	assert.equal(cleanPinned.registryCategory, "web");
+	assert.deepEqual(cleanPinned.findings, []);
+	assert.equal(cleanPinned.score, 100);
+
+	const httpServer = auditServerEntry("github", {
+		url: "http://remote.example.com/mcp",
+	});
+	assert.ok(httpServer.findings.some((f) => f.code === "insecure-remote-http"));
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-audit-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData", "Roaming");
+	Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("playwright", {
+			command: "npx",
+			args: ["-y", "@playwright/mcp@0.0.86"],
+			env: {},
+		});
+		gemini.addServer("custom-leak", {
+			command: "npx",
+			args: ["-y", "custom-pkg"],
+			env: { OPENAI_API_KEY: syntheticGithubToken },
+		});
+
+		const report = runSecurityAudit({
+			clients: ["gemini-cli"],
+			minSeverity: "medium",
+			onlyFindings: true,
+		});
+		assert.equal(report.totalServers, 1);
+		assert.equal(report.counts.high, 1);
+		assert.equal(report.counts.low, 0);
+		assert.equal(shouldFailAudit(report, "high"), true);
+		assert.equal(shouldFailAudit(report, undefined), false);
+
+		const fullReport = runSecurityAudit({
+			clients: ["gemini-cli"],
+			excludeServers: ["custom-leak"],
+		});
+		assert.equal(fullReport.totalServers, 1);
+		assert.equal(fullReport.passedServers, 1);
+		assert.equal(fullReport.securityScore, 100);
+		assert.equal(shouldFailAudit(fullReport, "low"), false);
+	} finally {
+		if (prevHome !== undefined) process.env.HOME = prevHome;
+		else Reflect.deleteProperty(process.env, "HOME");
+		if (prevUserProfile !== undefined) process.env.USERPROFILE = prevUserProfile;
+		else Reflect.deleteProperty(process.env, "USERPROFILE");
+		if (prevAppData !== undefined) process.env.APPDATA = prevAppData;
+		else Reflect.deleteProperty(process.env, "APPDATA");
+		if (prevXdg !== undefined) process.env.XDG_CONFIG_HOME = prevXdg;
+	}
+});
+
+test("v0.42.0 curated registry expansion includes 48+ servers and web-research bundle", () => {
+	const servers = listAllServers();
+	assert.ok(servers.length >= 48, `expected >=48 servers, got ${servers.length}`);
+	for (const name of ["playwright", "firecrawl", "exa", "upstash", "redis"]) {
+		const entry = findServer(name);
+		assert.ok(entry, `missing curated server ${name}`);
+		assert.equal(entry.verified, true);
+	}
+	const bundle = findBundle("web-research");
+	assert.ok(bundle, "missing web-research bundle");
+	const resolved = resolveBundleServers(bundle);
+	assert.equal(resolved.length, bundle.servers.length);
 });

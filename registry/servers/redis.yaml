@@ -1,0 +1,14 @@
+name: redis
+package: "@modelcontextprotocol/server-redis"
+source: npm
+description: "Inspect keys, hashes, lists, and cache entries in Redis databases"
+category: database
+tags: [redis, cache, database, key-value]
+author: anthropic
+verified: true
+config:
+  command: npx
+  args: ["-y", "@modelcontextprotocol/server-redis", "redis://localhost:6379"]
+  env: {}
+links:
+  homepage: "https://modelcontextprotocol.io"

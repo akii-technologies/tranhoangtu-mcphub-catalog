@@ -2,7 +2,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) [![GitHub stars](https://img.shields.io/github/stars/tranhoangtu-it/mcphub)](https://github.com/tranhoangtu-it/mcphub) [![Live Directory](https://img.shields.io/badge/Live_Directory-Browse_%26_Copy_JSON-10B981?style=flat&logo=googlechrome&logoColor=white)](https://tranhoangtu-it.github.io/mcphub/)
 
-**[Browse the Live Interactive MCP Server Directory](https://tranhoangtu-it.github.io/mcphub/)** — search 43+ servers & 5 bundles and copy ready-to-paste `mcpServers` JSON configs for Claude, Cursor, VS Code, Windsurf, and Zed in one click.
+**[Browse the Live Interactive MCP Server Directory](https://tranhoangtu-it.github.io/mcphub/)** — search 48+ servers & 6 bundles and copy ready-to-paste `mcpServers` JSON configs for Claude, Cursor, VS Code, Windsurf, and Zed in one click.
 
 One CLI to browse, search, and install curated MCP (Model Context Protocol) servers into every AI client you use.
 
@@ -14,8 +14,8 @@ One CLI to browse, search, and install curated MCP (Model Context Protocol) serv
 
 Setting up MCP servers means finding the right packages, figuring out config formats for each AI client, and managing environment variables. mcphub keeps a curated registry of verified configs and writes them to the right place for each client, so a server goes from discovery to working in one command.
 
-- **43+ curated servers** — Verified and community-contributed configs ready to install in one command
-- **5 bundles** — Pre-built collections by use case (web-dev, data-science, devops, full-stack, productivity)
+- **48+ curated servers** — Verified and community-contributed configs ready to install in one command
+- **6 bundles** — Pre-built collections by use case (web-dev, web-research, data-science, devops, full-stack, productivity)
 - **10 AI clients** — Claude Desktop, VS Code, Cursor, Windsurf, Claude Code, Zed, Gemini CLI, Roo Code, OpenCode, Continue
 - **Auto-discovery** — Plus servers auto-discovered weekly by the `discover.yml` workflow
 - **Zero config** — Works instantly with `npx`, no global install needed
@@ -61,6 +61,10 @@ npx mcphub doctor --fix-hints --detected --unhealthy --json
 npx mcphub doctor --only-errors --detected --json
 npx mcphub doctor --client cursor,vscode --transport remote --exclude memory --fail-on error
 npx mcphub doctor --server postgres --fail-on error
+
+# Audit AI client configs for plaintext secrets, insecure http:// endpoints, unpinned npx packages, and broad root mounts
+npx mcphub audit --detected --json
+npx mcphub audit --only-findings --severity medium --fail-on high --exclude memory
 
 # Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
@@ -110,6 +114,7 @@ npx mcphub bundle show devops --env-template
 | **devops** | docker, kubectl, aws, github, git, sentry | Infrastructure & deployment |
 | **full-stack** | filesystem, git, github, fetch, puppeteer, postgres, docker, sequential-thinking, memory | Complete dev setup |
 | **productivity** | slack, notion, linear, jira, github | Communication & project management |
+| **web-research** | playwright, firecrawl, exa, brave-search, fetch, memory | Browser automation, neural search & web extraction |
 
 ## How It Works
 
@@ -203,8 +208,8 @@ mcphub works perfectly without mcpman. It writes configs directly to your AI cli
 | Category | Examples |
 |----------|---------|
 | **developer-tools** | filesystem, git, github, gitlab, eslint, storybook, context7, openapi |
-| **database** | postgres, sqlite, supabase |
-| **web** | fetch, brave-search, puppeteer, chrome-devtools, tavily, apify |
+| **database** | postgres, sqlite, supabase, redis, upstash |
+| **web** | fetch, brave-search, puppeteer, playwright, firecrawl, exa, chrome-devtools, tavily, apify |
 | **ai** | memory, sequential-thinking |
 | **cloud** | aws, azure |
 | **devops** | docker, kubectl, circleci |
@@ -224,8 +229,8 @@ Want to add an MCP server? See [CONTRIBUTING.md](./CONTRIBUTING.md).
 ```
 mcphub/
 ├── registry/
-│   ├── servers/        # 43+ curated server YAML configs
-│   ├── bundles/        # 5 curated bundles
+│   ├── servers/        # 48+ curated server YAML configs
+│   ├── bundles/        # 6 curated bundles
 │   └── discovered/     # auto-discovered servers (generated weekly)
 ├── cli/                # Standalone CLI (npx mcphub)
 ├── website/            # GitHub Pages static site

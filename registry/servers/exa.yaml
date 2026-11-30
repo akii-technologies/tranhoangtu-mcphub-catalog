@@ -1,0 +1,16 @@
+name: exa
+package: "exa-mcp-server"
+source: npm
+description: "Neural web search, company research, and live page crawling via Exa AI"
+category: web
+tags: [exa, search, research, ai-search, web]
+author: exa-labs
+verified: true
+config:
+  command: npx
+  args: ["-y", "exa-mcp-server"]
+  env:
+    EXA_API_KEY: ""
+links:
+  repo: "https://github.com/exa-labs/exa-mcp-server"
+  homepage: "https://github.com/exa-labs/exa-mcp-server#readme"

@@ -1,0 +1,10 @@
+name: web-research
+description: "Browser automation, neural search, scraping, and persistent research notes"
+category: web
+servers:
+  - playwright
+  - firecrawl
+  - exa
+  - brave-search
+  - fetch
+  - memory

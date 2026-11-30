@@ -4,6 +4,7 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType, ServerEntry } from "../clients/types.js";
+import { looksLikeHardcodedSecret } from "../core/security-auditor.js";
 import { logger } from "../utils/logger.js";
 import { parseExportServerList } from "./export-command.js";
 import { parseClientFilter } from "./install-command.js";
@@ -36,23 +37,6 @@ export interface DoctorReport {
 }
 
 const PLACEHOLDER_RE = /^(<[^>]+>|YOUR_[A-Z0-9_]+|changeme|placeholder)$/i;
-const HARDCODED_SECRET_PREFIXES = [
-	"sk-ant-",
-	"sk-proj-",
-	"sk-",
-	"ghp_",
-	"github_pat_",
-	"glpat-",
-	"xoxb-",
-	"xoxp-",
-	"AKIA",
-];
-
-function looksLikeHardcodedSecret(value: string): boolean {
-	const trimmed = value.trim();
-	if (trimmed.length < 16) return false;
-	return HARDCODED_SECRET_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
-}
 
 function resolveCommandOnPath(command: string): boolean {
 	if (!command.trim()) return false;

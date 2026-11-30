@@ -1,0 +1,16 @@
+name: firecrawl
+package: "firecrawl-mcp"
+source: npm
+description: "Web scraping, crawling, structured extraction, and deep research powered by Firecrawl"
+category: web
+tags: [firecrawl, scraping, crawling, search, web]
+author: firecrawl
+verified: true
+config:
+  command: npx
+  args: ["-y", "firecrawl-mcp"]
+  env:
+    FIRECRAWL_API_KEY: ""
+links:
+  repo: "https://github.com/firecrawl/firecrawl-mcp-server"
+  homepage: "https://github.com/firecrawl/firecrawl-mcp-server#readme"

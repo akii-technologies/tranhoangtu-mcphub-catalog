@@ -1,0 +1,17 @@
+name: upstash
+package: "@upstash/mcp-server"
+source: npm
+description: "Manage serverless Upstash Redis databases, backups, and metrics via MCP"
+category: database
+tags: [upstash, redis, serverless, database, cloud]
+author: upstash
+verified: true
+config:
+  command: npx
+  args: ["-y", "@upstash/mcp-server"]
+  env:
+    UPSTASH_EMAIL: ""
+    UPSTASH_API_KEY: ""
+links:
+  repo: "https://github.com/upstash/mcp-server"
+  homepage: "https://github.com/upstash/mcp-server#readme"
