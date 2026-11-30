@@ -21,7 +21,9 @@ import {
 	summarizeCategories,
 } from "../src/commands/categories-command.js";
 import {
+	type DoctorReport,
 	filterDoctorReport,
+	formatDoctorMarkdown,
 	parseDoctorTransport,
 	runDoctor,
 	shouldFailDoctor,
@@ -264,7 +266,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.43.0");
+	assert.equal(APP_VERSION, "0.44.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1682,7 +1684,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.43.0");
+		assert.equal(APP_VERSION, "0.44.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1916,7 +1918,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.43.0");
+	assert.equal(APP_VERSION, "0.44.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1986,7 +1988,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.43.0");
+	assert.equal(APP_VERSION, "0.44.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2034,7 +2036,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.43.0");
+	assert.equal(APP_VERSION, "0.44.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2098,7 +2100,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.43.0");
+	assert.equal(APP_VERSION, "0.44.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2265,7 +2267,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.43.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.44.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2274,7 +2276,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.43.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.44.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2284,4 +2286,71 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 			["unverified-registry-entry", "note"],
 		],
 	);
+});
+
+test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optional fix hints", () => {
+	const sample: DoctorReport = {
+		checkedClients: 2,
+		detectedClients: 1,
+		totalServers: 2,
+		healthy: 1,
+		warnings: 1,
+		errors: 0,
+		clients: [
+			{
+				client: "claude-desktop",
+				displayName: "Claude Desktop",
+				detected: true,
+				servers: [
+					{
+						name: "filesystem",
+						transport: "stdio",
+						status: "healthy",
+						issues: [],
+						fixes: [],
+					},
+					{
+						name: "github",
+						transport: "stdio",
+						status: "warning",
+						issues: ['Environment variable "GITHUB_TOKEN" appears unset or placeholder'],
+						fixes: ['Set environment variable "GITHUB_TOKEN" to a valid value in client config'],
+					},
+				],
+			},
+			{
+				client: "cursor",
+				displayName: "Cursor",
+				detected: false,
+				servers: [],
+			},
+		],
+	};
+
+	const mdPlain = formatDoctorMarkdown(sample);
+	assert.match(mdPlain, /## mcphub Doctor Report/);
+	assert.match(mdPlain, /`1\/2`/);
+	assert.match(
+		mdPlain,
+		/\| Claude Desktop \| `filesystem` \| `stdio` \| `HEALTHY` \| No issues \|/,
+	);
+	assert.match(
+		mdPlain,
+		/`WARNING` \| Environment variable "GITHUB_TOKEN" appears unset or placeholder \|/,
+	);
+	assert.ok(!mdPlain.includes("Hint:"));
+
+	const mdWithHints = formatDoctorMarkdown(sample, { showFixHints: true });
+	assert.match(mdWithHints, /_\(Hint: Set environment variable "GITHUB_TOKEN"/);
+
+	const emptyReport: DoctorReport = {
+		checkedClients: 1,
+		detectedClients: 0,
+		totalServers: 0,
+		healthy: 0,
+		warnings: 0,
+		errors: 0,
+		clients: [],
+	};
+	assert.match(formatDoctorMarkdown(emptyReport), /No supported AI clients detected\./);
 });

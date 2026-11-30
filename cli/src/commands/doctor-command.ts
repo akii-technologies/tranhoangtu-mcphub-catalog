@@ -276,6 +276,52 @@ export function shouldFailDoctor(report: DoctorReport, threshold?: FailOnThresho
 	return report.errors > 0 || report.warnings > 0;
 }
 
+export interface DoctorMarkdownOptions {
+	showFixHints?: boolean;
+}
+
+/**
+ * Formats a DoctorReport as GitHub-Flavored Markdown for PR summaries and CI artifacts.
+ */
+export function formatDoctorMarkdown(
+	report: DoctorReport,
+	options: DoctorMarkdownOptions = {},
+): string {
+	const { showFixHints = false } = options;
+	const lines: string[] = [
+		"## mcphub Doctor Report",
+		"",
+		`- **Clients Detected:** \`${report.detectedClients}/${report.checkedClients}\``,
+		`- **Servers Audited:** \`${report.totalServers}\` (\`${report.healthy}\` healthy, \`${report.warnings}\` warnings, \`${report.errors}\` errors)`,
+		"",
+	];
+
+	const detected = report.clients.filter((client) => client.detected);
+	if (detected.length === 0) {
+		lines.push("No supported AI clients detected.", "");
+		return lines.join("\n");
+	}
+
+	const rows = detected.flatMap((client) =>
+		client.servers.map((server) => {
+			const issueSummary = server.issues.length > 0 ? server.issues.join("; ") : "No issues";
+			const fixSummary =
+				showFixHints && server.fixes.length > 0 ? ` _(Hint: ${server.fixes.join("; ")})_` : "";
+			return `| ${client.displayName} | \`${server.name}\` | \`${server.transport}\` | \`${server.status.toUpperCase()}\` | ${issueSummary}${fixSummary} |`;
+		}),
+	);
+
+	if (rows.length === 0) {
+		lines.push("Detected clients have zero configured servers matching the current filter.", "");
+		return lines.join("\n");
+	}
+
+	lines.push("| Client | Server | Transport | Status | Details |");
+	lines.push("|---|---|---|---|---|");
+	lines.push(...rows, "");
+	return lines.join("\n");
+}
+
 export const doctorCommand = defineCommand({
 	meta: {
 		name: "doctor",
@@ -330,6 +376,21 @@ export const doctorCommand = defineCommand({
 			type: "boolean",
 			description: "Output raw JSON report",
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			description: "Write --json or --markdown output to file",
+			alias: "o",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Print only the summary counts in text mode",
+			default: false,
+		},
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
@@ -338,6 +399,11 @@ export const doctorCommand = defineCommand({
 			| string
 			| undefined;
 		const showFixHints = Boolean(args["fix-hints"] ?? (args as Record<string, unknown>).fixHints);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath = (args.output as string | undefined)?.trim();
 
 		let failOn: FailOnThreshold | undefined;
 		let targetClients: ClientType[];
@@ -366,8 +432,28 @@ export const doctorCommand = defineCommand({
 			transport,
 			excludeServers,
 		});
-		if (args.json) {
-			console.log(JSON.stringify(report, null, 2));
+		if (args.json || asMarkdown) {
+			const serialized = args.json
+				? JSON.stringify(report, null, 2)
+				: formatDoctorMarkdown(report, { showFixHints });
+			if (outputPath) {
+				fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+				fs.writeFileSync(outputPath, `${serialized}\n`, "utf-8");
+				logger.success(`Doctor report written to ${outputPath}`);
+			} else {
+				console.log(serialized);
+			}
+			if (shouldFailDoctor(report, failOn)) {
+				process.exit(1);
+			}
+			return;
+		}
+
+		if (summaryOnly) {
+			console.log(
+				`Summary: ${report.detectedClients}/${report.checkedClients} clients detected, ` +
+					`${report.healthy} healthy, ${report.warnings} warnings, ${report.errors} errors`,
+			);
 			if (shouldFailDoctor(report, failOn)) {
 				process.exit(1);
 			}
