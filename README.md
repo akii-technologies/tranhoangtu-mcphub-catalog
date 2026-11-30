@@ -90,6 +90,8 @@ npx mcphub sync --from cursor --to opencode --exclude memory --prune --dry-run
 # Export & import portable server snapshots or standard mcpServers JSON files
 npx mcphub export -o mcphub-snapshot.json --exit-code
 npx mcphub export --format mcp-servers --server github,fetch --exclude memory -o mcp-servers.json --exit-code
+npx mcphub export --markdown -o export-report.md
+npx mcphub export --summary-only --json
 npx mcphub import mcp-servers.json --server github --dry-run --exit-code --json
 npx mcphub import mcphub-snapshot.json --exclude memory --overwrite --json
 
