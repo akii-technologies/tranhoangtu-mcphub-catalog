@@ -1,0 +1,16 @@
+name: mongodb
+package: "mongodb-mcp-server"
+source: npm
+description: "Inspect MongoDB collections, run read/write queries, and explain indexes"
+category: database
+tags: [mongodb, nosql, database, atlas, query]
+author: mongodb
+verified: true
+config:
+  command: npx
+  args: ["-y", "mongodb-mcp-server"]
+  env:
+    MDB_MCP_CONNECTION_STRING: ""
+links:
+  repo: "https://github.com/mongodb-js/mongodb-mcp-server"
+  homepage: "https://www.mongodb.com"

@@ -1,0 +1,17 @@
+name: grafana
+package: "@grafana/mcp-grafana"
+source: npm
+description: "Query Prometheus metrics, Loki logs, dashboards, and alerts in Grafana"
+category: analytics
+tags: [grafana, observability, prometheus, loki, dashboards]
+author: grafana
+verified: true
+config:
+  command: npx
+  args: ["-y", "@grafana/mcp-grafana"]
+  env:
+    GRAFANA_URL: ""
+    GRAFANA_API_KEY: ""
+links:
+  repo: "https://github.com/grafana/mcp-grafana"
+  homepage: "https://grafana.com"

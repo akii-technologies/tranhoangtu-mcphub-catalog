@@ -1,0 +1,17 @@
+name: qdrant
+package: "@qdrant/mcp-server-qdrant"
+source: npm
+description: "Semantic memory store and vector similarity search backed by Qdrant"
+category: database
+tags: [qdrant, vector, embeddings, search, rag]
+author: qdrant
+verified: true
+config:
+  command: npx
+  args: ["-y", "@qdrant/mcp-server-qdrant"]
+  env:
+    QDRANT_URL: ""
+    COLLECTION_NAME: ""
+links:
+  repo: "https://github.com/qdrant/mcp-server-qdrant"
+  homepage: "https://qdrant.tech"

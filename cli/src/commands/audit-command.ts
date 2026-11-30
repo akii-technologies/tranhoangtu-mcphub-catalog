@@ -1,13 +1,18 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
 import {
+	type AuditReport,
 	type AuditSeverity,
+	formatAuditSarif,
 	parseAuditSeverity,
 	runSecurityAudit,
 	shouldFailAudit,
 } from "../core/security-auditor.js";
+import { APP_VERSION } from "../utils/constants.js";
 import { logger } from "../utils/logger.js";
 import { parseExportServerList } from "./export-command.js";
 import { parseClientFilter } from "./install-command.js";
@@ -68,10 +73,22 @@ export const auditCommand = defineCommand({
 			description: "Output structured JSON security audit report",
 			default: false,
 		},
+		sarif: {
+			type: "boolean",
+			description: "Output SARIF 2.1.0 report for GitHub Code Scanning",
+			default: false,
+		},
+		output: {
+			type: "string",
+			description: "Write audit output to a file path",
+			alias: "o",
+		},
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
 		const isJson = Boolean(args.json);
+		const isSarif = Boolean(args.sarif);
+		const outputPath = (args.output as string | undefined)?.trim() || undefined;
 
 		let targetClients: ClientType[];
 		let servers: string[];
@@ -89,7 +106,7 @@ export const auditCommand = defineCommand({
 			);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
-			if (isJson) {
+			if (isJson || isSarif) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
 				logger.error(msg);
@@ -108,12 +125,58 @@ export const auditCommand = defineCommand({
 			minSeverity,
 		});
 
-		if (isJson) {
-			console.log(JSON.stringify(report, null, 2));
+		const writeOutFile = (content: string): void => {
+			if (!outputPath) return;
+			const resolved = path.resolve(outputPath);
+			fs.mkdirSync(path.dirname(resolved), { recursive: true });
+			const normalized = content.endsWith("\n") ? content : `${content}\n`;
+			fs.writeFileSync(resolved, normalized, "utf-8");
+			logger.success(`Audit report written to ${outputPath}`);
+		};
+
+		if (isSarif) {
+			const sarifPayload = `${JSON.stringify(formatAuditSarif(report, APP_VERSION), null, 2)}\n`;
+			if (outputPath) {
+				writeOutFile(sarifPayload);
+			} else {
+				process.stdout.write(sarifPayload);
+			}
 			if (shouldFailAudit(report, failOn)) {
 				process.exitCode = 1;
 			}
 			return;
+		}
+
+		if (isJson) {
+			const jsonPayload = `${JSON.stringify(report, null, 2)}\n`;
+			if (outputPath) {
+				writeOutFile(jsonPayload);
+			} else {
+				process.stdout.write(jsonPayload);
+			}
+			if (shouldFailAudit(report, failOn)) {
+				process.exitCode = 1;
+			}
+			return;
+		}
+
+		if (outputPath) {
+			const plainLines: string[] = [
+				`mcphub audit v${APP_VERSION} — Security Score: ${report.securityScore}/100`,
+			];
+			for (const client of report.clients) {
+				if (!client.detected) continue;
+				for (const srv of client.servers) {
+					plainLines.push(`${client.displayName}/${srv.name}: ${srv.score}/100`);
+					for (const f of srv.findings) {
+						plainLines.push(`  [${f.severity.toUpperCase()}] ${f.code}: ${f.message}`);
+					}
+				}
+			}
+			plainLines.push(
+				`Summary: ${report.totalServers} server(s) (${report.verifiedServers} verified, ${report.passedServers} clean) — high: ${report.counts.high}, medium: ${report.counts.medium}, low: ${report.counts.low}`,
+			);
+			writeOutFile(plainLines.join("\n"));
 		}
 
 		console.log(

@@ -375,3 +375,107 @@ export function shouldFailAudit(report: AuditReport, threshold?: AuditSeverity):
 	if (threshold === "medium") return report.counts.high > 0 || report.counts.medium > 0;
 	return report.counts.high > 0 || report.counts.medium > 0 || report.counts.low > 0;
 }
+
+const AUDIT_SARIF_LEVEL: Record<AuditSeverity, "error" | "warning" | "note"> = {
+	high: "error",
+	medium: "warning",
+	low: "note",
+};
+
+const AUDIT_SARIF_RULES: Array<{
+	id: AuditFindingCode;
+	name: string;
+	shortDescription: string;
+	defaultLevel: "error" | "warning" | "note";
+}> = [
+	{
+		id: "plaintext-secret-env",
+		name: "Plaintext Secret in Environment Variable",
+		shortDescription: "Hardcoded token or credential detected in MCP server env config",
+		defaultLevel: "error",
+	},
+	{
+		id: "plaintext-secret-arg",
+		name: "Plaintext Secret in CLI Argument",
+		shortDescription: "Hardcoded credential passed via MCP server command arguments",
+		defaultLevel: "error",
+	},
+	{
+		id: "insecure-remote-http",
+		name: "Insecure Cleartext HTTP Remote MCP URL",
+		shortDescription: "Non-loopback remote MCP endpoint configured over cleartext http://",
+		defaultLevel: "error",
+	},
+	{
+		id: "broad-filesystem-root",
+		name: "Overly Broad Filesystem Root Access",
+		shortDescription: "MCP server granted access to filesystem root directory",
+		defaultLevel: "warning",
+	},
+	{
+		id: "unpinned-npx-package",
+		name: "Unpinned npx Package Version",
+		shortDescription: "MCP server launches npx package without an explicit @version pin",
+		defaultLevel: "warning",
+	},
+	{
+		id: "unverified-registry-entry",
+		name: "Unverified Custom MCP Server Entry",
+		shortDescription: "Configured MCP server does not match a verified mcphub catalog entry",
+		defaultLevel: "note",
+	},
+];
+
+/**
+ * Formats a security AuditReport as SARIF 2.1.0 JSON for GitHub Code Scanning.
+ */
+export function formatAuditSarif(report: AuditReport, version = "0.43.0"): Record<string, unknown> {
+	const results: Array<Record<string, unknown>> = [];
+
+	for (const clientSummary of report.clients) {
+		for (const server of clientSummary.servers) {
+			for (const finding of server.findings) {
+				results.push({
+					ruleId: finding.code,
+					level: AUDIT_SARIF_LEVEL[finding.severity],
+					message: {
+						text: `[${clientSummary.client}/${server.name}] ${finding.message} Fix: ${finding.remediation}`,
+					},
+					locations: [
+						{
+							physicalLocation: {
+								artifactLocation: {
+									uri: `${clientSummary.client}/${server.name}`,
+								},
+							},
+						},
+					],
+				});
+			}
+		}
+	}
+
+	return {
+		$schema:
+			"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+		version: "2.1.0",
+		runs: [
+			{
+				tool: {
+					driver: {
+						name: "mcphub",
+						version,
+						informationUri: "https://github.com/tranhoangtu-it/mcphub",
+						rules: AUDIT_SARIF_RULES.map((rule) => ({
+							id: rule.id,
+							name: rule.name,
+							shortDescription: { text: rule.shortDescription },
+							defaultConfiguration: { level: rule.defaultLevel },
+						})),
+					},
+				},
+				results,
+			},
+		],
+	};
+}

@@ -2,7 +2,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) [![GitHub stars](https://img.shields.io/github/stars/tranhoangtu-it/mcphub)](https://github.com/tranhoangtu-it/mcphub) [![Live Directory](https://img.shields.io/badge/Live_Directory-Browse_%26_Copy_JSON-10B981?style=flat&logo=googlechrome&logoColor=white)](https://tranhoangtu-it.github.io/mcphub/)
 
-**[Browse the Live Interactive MCP Server Directory](https://tranhoangtu-it.github.io/mcphub/)** — search 48+ servers & 6 bundles and copy ready-to-paste `mcpServers` JSON configs for Claude, Cursor, VS Code, Windsurf, and Zed in one click.
+**[Browse the Live Interactive MCP Server Directory](https://tranhoangtu-it.github.io/mcphub/)** — search 52+ servers & 6 bundles and copy ready-to-paste `mcpServers` JSON configs for Claude, Cursor, VS Code, Windsurf, and Zed in one click.
 
 One CLI to browse, search, and install curated MCP (Model Context Protocol) servers into every AI client you use.
 
@@ -14,7 +14,7 @@ One CLI to browse, search, and install curated MCP (Model Context Protocol) serv
 
 Setting up MCP servers means finding the right packages, figuring out config formats for each AI client, and managing environment variables. mcphub keeps a curated registry of verified configs and writes them to the right place for each client, so a server goes from discovery to working in one command.
 
-- **48+ curated servers** — Verified and community-contributed configs ready to install in one command
+- **52+ curated servers** — Verified and community-contributed configs ready to install in one command
 - **6 bundles** — Pre-built collections by use case (web-dev, web-research, data-science, devops, full-stack, productivity)
 - **10 AI clients** — Claude Desktop, VS Code, Cursor, Windsurf, Claude Code, Zed, Gemini CLI, Roo Code, OpenCode, Continue
 - **Auto-discovery** — Plus servers auto-discovered weekly by the `discover.yml` workflow
@@ -64,6 +64,7 @@ npx mcphub doctor --server postgres --fail-on error
 
 # Audit AI client configs for plaintext secrets, insecure http:// endpoints, unpinned npx packages, and broad root mounts
 npx mcphub audit --detected --json
+npx mcphub audit --sarif -o mcphub-audit.sarif
 npx mcphub audit --only-findings --severity medium --fail-on high --exclude memory
 
 # Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)
@@ -208,13 +209,13 @@ mcphub works perfectly without mcpman. It writes configs directly to your AI cli
 | Category | Examples |
 |----------|---------|
 | **developer-tools** | filesystem, git, github, gitlab, eslint, storybook, context7, openapi |
-| **database** | postgres, sqlite, supabase, redis, upstash |
+| **database** | postgres, sqlite, supabase, redis, upstash, mongodb, qdrant |
 | **web** | fetch, brave-search, puppeteer, playwright, firecrawl, exa, chrome-devtools, tavily, apify |
 | **ai** | memory, sequential-thinking |
-| **cloud** | aws, azure |
+| **cloud** | aws, azure, cloudflare |
 | **devops** | docker, kubectl, circleci |
 | **productivity** | notion, linear, jira, clickup, salesforce, hubspot, google-calendar |
-| **analytics** | sentry, datadog, dynatrace |
+| **analytics** | sentry, datadog, dynatrace, grafana |
 | **design** | figma, drawio |
 | **communication** | slack |
 
@@ -229,7 +230,7 @@ Want to add an MCP server? See [CONTRIBUTING.md](./CONTRIBUTING.md).
 ```
 mcphub/
 ├── registry/
-│   ├── servers/        # 48+ curated server YAML configs
+│   ├── servers/        # 52+ curated server YAML configs
 │   ├── bundles/        # 6 curated bundles
 │   └── discovered/     # auto-discovered servers (generated weekly)
 ├── cli/                # Standalone CLI (npx mcphub)
