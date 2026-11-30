@@ -58,7 +58,12 @@ import {
 	inspectClientStatus,
 	summarizeClientStatus,
 } from "../src/commands/status-command.js";
-import { hasSyncDrift } from "../src/commands/sync-command.js";
+import {
+	formatSyncMarkdown,
+	hasSyncDrift,
+	summarizeSyncReport,
+	syncCommand,
+} from "../src/commands/sync-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
 import type { ClientDiffReport } from "../src/core/client-differ.js";
 import {
@@ -68,7 +73,7 @@ import {
 	parseServerFilter,
 	summarizeClientDiff,
 } from "../src/core/client-differ.js";
-import { syncClientServers } from "../src/core/client-syncer.js";
+import { type SyncReport, syncClientServers } from "../src/core/client-syncer.js";
 import {
 	exportClientConfigs,
 	exportPortableMcpServers,
@@ -273,7 +278,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1691,7 +1696,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.46.0");
+		assert.equal(APP_VERSION, "0.47.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1925,7 +1930,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1995,7 +2000,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2043,7 +2048,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2107,7 +2112,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2274,7 +2279,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.46.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.47.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2283,7 +2288,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.46.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.47.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2363,7 +2368,7 @@ test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optiona
 });
 
 test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	const entries = [
 		{
 			client: "claude-desktop" as const,
@@ -2404,7 +2409,7 @@ test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client statu
 });
 
 test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output, and --summary-only", () => {
-	assert.equal(APP_VERSION, "0.46.0");
+	assert.equal(APP_VERSION, "0.47.0");
 	const sample: ClientDiffReport = {
 		left: "cursor",
 		leftDisplayName: "Cursor",
@@ -2484,6 +2489,115 @@ test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output
 		const written = fs.readFileSync(outFile, "utf-8");
 		assert.match(written, /## mcphub Client Diff Report/);
 		assert.match(written, /\| `extra` \| only-left \| Only in `cursor` \|/);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
+		else process.env.LOCALAPPDATA = prevLocalAppData;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("v0.47.0 summarizeSyncReport, formatSyncMarkdown, and syncCommand support --markdown, -o/--output, and --summary-only", async () => {
+	assert.equal(APP_VERSION, "0.47.0");
+	const sample: SyncReport = {
+		from: "cursor",
+		sourceServerCount: 2,
+		dryRun: true,
+		overwrite: false,
+		prune: true,
+		targets: [
+			{
+				client: "vscode",
+				displayName: "VS|Code",
+				synced: ["alpha|edge"],
+				skipped: ["shared"],
+				pruned: ["stale\nold"],
+			},
+			{
+				client: "claude-desktop",
+				displayName: "Claude Desktop",
+				synced: [],
+				skipped: ["alpha|edge", "shared"],
+				pruned: [],
+			},
+		],
+	};
+
+	const summary = summarizeSyncReport(sample);
+	assert.deepEqual(summary, {
+		targetCount: 2,
+		totalSynced: 1,
+		totalSkipped: 3,
+		totalPruned: 1,
+		hasDrift: true,
+	});
+
+	const mdFull = formatSyncMarkdown(sample);
+	assert.match(mdFull, /## mcphub Client Sync Report/);
+	assert.match(mdFull, /- \*\*Source Client:\*\* `cursor` \(`2` server\(s\)\)/);
+	assert.match(mdFull, /- \*\*Targets Checked:\*\* `2`/);
+	assert.match(mdFull, /- \*\*Mode:\*\* `dry-run`/);
+	assert.match(mdFull, /- \*\*Synced:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Skipped:\*\* `3`/);
+	assert.match(mdFull, /- \*\*Pruned:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Drift Detected:\*\* `yes`/);
+	assert.match(
+		mdFull,
+		/\| VS\\\|Code \(`vscode`\) \| 1 \| 1 \| 1 \| would sync: `alpha\\\|edge`; would prune: `stale old` \|/,
+	);
+	assert.match(mdFull, /\| Claude Desktop \(`claude-desktop`\) \| 0 \| 2 \| 0 \| in sync \|/);
+
+	const mdSummaryOnly = formatSyncMarkdown(sample, { summaryOnly: true });
+	assert.match(mdSummaryOnly, /## mcphub Client Sync Report/);
+	assert.ok(!mdSummaryOnly.includes("| Target Client | Synced |"));
+
+	const mdNoSource = formatSyncMarkdown({ ...sample, sourceServerCount: 0, targets: [] });
+	assert.match(mdNoSource, /No configured servers found in `cursor`\./);
+
+	const mdNoTargets = formatSyncMarkdown({ ...sample, targets: [] });
+	assert.match(mdNoTargets, /No other detected AI clients to sync into\./);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-sync-md-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevLocalAppData = process.env.LOCALAPPDATA;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = tmpHome;
+	process.env.LOCALAPPDATA = tmpHome;
+	try {
+		const cursor = getClientByType("cursor");
+		const vscode = getClientByType("vscode");
+		cursor.addServer("shared", { command: "npx", args: ["-y", "shared"] });
+		cursor.addServer("new-mcp", { command: "uvx", args: ["new-mcp"] });
+		vscode.addServer("shared", { command: "npx", args: ["-y", "shared"] });
+
+		const outFile = path.join(tmpHome, "reports", "sync.md");
+		await syncCommand.run?.({
+			args: {
+				from: "cursor",
+				to: "vscode",
+				"dry-run": true,
+				overwrite: false,
+				prune: false,
+				json: false,
+				markdown: true,
+				output: outFile,
+				"summary-only": false,
+				"exit-code": false,
+			},
+			rawArgs: [],
+			cmd: syncCommand,
+		} as never);
+		const written = fs.readFileSync(outFile, "utf-8");
+		assert.match(written, /## mcphub Client Sync Report/);
+		assert.match(written, /would sync: `new-mcp`/);
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;

@@ -80,9 +80,10 @@ npx mcphub diff --left cursor --right vscode --server github,postgres --only-cha
 npx mcphub diff --left cursor --right vscode --markdown -o diff-report.md
 npx mcphub diff --left cursor --right vscode --exclude memory --summary-only --json --exit-code
 
-# Sync configured MCP servers from one client to all other detected clients (or --to <client>)
+# Sync configured MCP servers from one client to all other detected clients (or --to <client>, --markdown, -o)
 npx mcphub sync --from cursor --dry-run --exit-code
-npx mcphub sync --from cursor --to opencode --server github,fetch --prune
+npx mcphub sync --from cursor --to opencode --markdown -o sync-report.md
+npx mcphub sync --from cursor --to opencode --server github,fetch --prune --summary-only --json
 npx mcphub sync --from cursor --to opencode --exclude memory --prune --dry-run
 
 # Export & import portable server snapshots or standard mcpServers JSON files
