@@ -29,6 +29,101 @@ function formatSeverityLabel(severity: AuditSeverity): string {
 	return pc.dim("LOW");
 }
 
+export interface AuditSummary {
+	checkedClients: number;
+	detectedClients: number;
+	totalServers: number;
+	verifiedServers: number;
+	passedServers: number;
+	securityScore: number;
+	totalFindings: number;
+	counts: {
+		high: number;
+		medium: number;
+		low: number;
+	};
+}
+
+/**
+ * Summarizes aggregate client, server, and severity counts from an AuditReport.
+ */
+export function summarizeAuditReport(report: AuditReport): AuditSummary {
+	return {
+		checkedClients: report.checkedClients,
+		detectedClients: report.detectedClients,
+		totalServers: report.totalServers,
+		verifiedServers: report.verifiedServers,
+		passedServers: report.passedServers,
+		securityScore: report.securityScore,
+		totalFindings: report.counts.high + report.counts.medium + report.counts.low,
+		counts: { ...report.counts },
+	};
+}
+
+function escapeAuditMarkdownCell(value: string): string {
+	return value.replaceAll("|", "\\|").replaceAll("\r", "").replaceAll("\n", " ");
+}
+
+/**
+ * Formats an AuditReport as GitHub-Flavored Markdown for PR checks and CI summaries.
+ */
+export function formatAuditMarkdown(
+	report: AuditReport,
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeAuditReport(report);
+	const lines: string[] = [
+		"## mcphub Security Audit Report",
+		"",
+		`- **Security Score:** \`${summary.securityScore}/100\``,
+		`- **Detected Clients:** \`${summary.detectedClients}/${summary.checkedClients}\``,
+		`- **Servers Audited:** \`${summary.totalServers}\` (\`${summary.verifiedServers}\` verified, \`${summary.passedServers}\` clean)`,
+		`- **Findings:** \`${summary.totalFindings}\` (\`${summary.counts.high}\` high, \`${summary.counts.medium}\` medium, \`${summary.counts.low}\` low)`,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return lines.join("\n");
+	}
+
+	const rows: Array<{
+		clientLabel: string;
+		server: AuditReport["clients"][number]["servers"][number];
+	}> = [];
+	for (const client of report.clients) {
+		if (!client.detected) continue;
+		const clientLabel = `${escapeAuditMarkdownCell(client.displayName)} (\`${escapeAuditMarkdownCell(client.client)}\`)`;
+		for (const server of client.servers) {
+			rows.push({ clientLabel, server });
+		}
+	}
+
+	if (rows.length === 0) {
+		lines.push("No MCP servers configured in the selected clients.", "");
+		return lines.join("\n");
+	}
+
+	lines.push("| Client | Server | Transport | Provenance | Score | Findings |");
+	lines.push("|---|---|---|---|---:|---|");
+	for (const { clientLabel, server } of rows) {
+		const provenance = server.verifiedInRegistry ? "verified" : "custom";
+		const findingsText =
+			server.findings.length > 0
+				? server.findings
+						.map(
+							(f) =>
+								`[${f.severity.toUpperCase()}] ${escapeAuditMarkdownCell(f.code)}: ${escapeAuditMarkdownCell(f.message)}`,
+						)
+						.join("; ")
+				: "—";
+		lines.push(
+			`| ${clientLabel} | \`${escapeAuditMarkdownCell(server.name)}\` | \`${server.transport}\` | \`${provenance}\` | \`${server.score}/100\` | ${findingsText} |`,
+		);
+	}
+	lines.push("");
+	return lines.join("\n");
+}
+
 export const auditCommand = defineCommand({
 	meta: {
 		name: "audit",
@@ -78,17 +173,36 @@ export const auditCommand = defineCommand({
 			description: "Output SARIF 2.1.0 report for GitHub Code Scanning",
 			default: false,
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown audit report",
+			default: false,
+		},
 		output: {
 			type: "string",
 			description: "Write audit output to a file path",
 			alias: "o",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only summary counts",
+			default: false,
 		},
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
 		const isJson = Boolean(args.json);
 		const isSarif = Boolean(args.sarif);
+		const isMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
 		const outputPath = (args.output as string | undefined)?.trim() || undefined;
+
+		if ([isJson, isSarif, isMarkdown].filter(Boolean).length > 1) {
+			logger.error("Options --json, --sarif, and --markdown cannot be used together.");
+			process.exit(1);
+		}
 
 		let targetClients: ClientType[];
 		let servers: string[];
@@ -147,12 +261,42 @@ export const auditCommand = defineCommand({
 			return;
 		}
 
+		if (isMarkdown) {
+			const mdPayload = formatAuditMarkdown(report, { summaryOnly });
+			if (outputPath) {
+				writeOutFile(mdPayload);
+			} else {
+				console.log(mdPayload);
+			}
+			if (shouldFailAudit(report, failOn)) {
+				process.exitCode = 1;
+			}
+			return;
+		}
+
 		if (isJson) {
-			const jsonPayload = `${JSON.stringify(report, null, 2)}\n`;
+			const jsonPayload = `${JSON.stringify(summaryOnly ? summarizeAuditReport(report) : report, null, 2)}\n`;
 			if (outputPath) {
 				writeOutFile(jsonPayload);
 			} else {
 				process.stdout.write(jsonPayload);
+			}
+			if (shouldFailAudit(report, failOn)) {
+				process.exitCode = 1;
+			}
+			return;
+		}
+
+		if (summaryOnly) {
+			const summary = summarizeAuditReport(report);
+			const summaryLine =
+				`Summary: score ${summary.securityScore}/100 — ${summary.totalServers} server(s) ` +
+				`(${summary.verifiedServers} verified, ${summary.passedServers} clean) — ` +
+				`high: ${summary.counts.high}, medium: ${summary.counts.medium}, low: ${summary.counts.low}`;
+			if (outputPath) {
+				writeOutFile(summaryLine);
+			} else {
+				console.log(summaryLine);
 			}
 			if (shouldFailAudit(report, failOn)) {
 				process.exitCode = 1;

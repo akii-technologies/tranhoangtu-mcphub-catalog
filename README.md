@@ -69,7 +69,8 @@ npx mcphub doctor --server postgres --fail-on error
 # Audit AI client configs for plaintext secrets, insecure http:// endpoints, unpinned npx packages, and broad root mounts
 npx mcphub audit --detected --json
 npx mcphub audit --sarif -o mcphub-audit.sarif
-npx mcphub audit --only-findings --severity medium --fail-on high --exclude memory
+npx mcphub audit --markdown -o audit-report.md
+npx mcphub audit --only-findings --severity medium --fail-on high --exclude memory --summary-only
 
 # Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer

@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { getClientByType, getValidClientTypes } from "../src/clients/client-detector.js";
-import { auditCommand } from "../src/commands/audit-command.js";
+import {
+	auditCommand,
+	formatAuditMarkdown,
+	summarizeAuditReport,
+} from "../src/commands/audit-command.js";
 import {
 	buildBundleEnvTemplate,
 	buildBundleMcpSnippet,
@@ -278,7 +282,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1696,7 +1700,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.47.0");
+		assert.equal(APP_VERSION, "0.48.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1930,7 +1934,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -2000,7 +2004,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2048,7 +2052,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2112,7 +2116,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2279,7 +2283,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.47.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.48.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2288,7 +2292,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.47.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.48.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2368,7 +2372,7 @@ test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optiona
 });
 
 test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	const entries = [
 		{
 			client: "claude-desktop" as const,
@@ -2409,7 +2413,7 @@ test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client statu
 });
 
 test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output, and --summary-only", () => {
-	assert.equal(APP_VERSION, "0.47.0");
+	assert.equal(APP_VERSION, "0.48.0");
 	const sample: ClientDiffReport = {
 		left: "cursor",
 		leftDisplayName: "Cursor",
@@ -2502,8 +2506,8 @@ test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output
 	}
 });
 
-test("v0.47.0 summarizeSyncReport, formatSyncMarkdown, and syncCommand support --markdown, -o/--output, and --summary-only", async () => {
-	assert.equal(APP_VERSION, "0.47.0");
+test("summarizeSyncReport, formatSyncMarkdown, and syncCommand support --markdown, -o/--output, and --summary-only", async () => {
+	assert.equal(APP_VERSION, "0.48.0");
 	const sample: SyncReport = {
 		from: "cursor",
 		sourceServerCount: 2,
@@ -2607,6 +2611,152 @@ test("v0.47.0 summarizeSyncReport, formatSyncMarkdown, and syncCommand support -
 		else process.env.APPDATA = prevAppData;
 		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
 		else process.env.LOCALAPPDATA = prevLocalAppData;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("v0.48.0 summarizeAuditReport, formatAuditMarkdown, and auditCommand support --markdown, -o/--output, and --summary-only", async () => {
+	assert.equal(APP_VERSION, "0.48.0");
+	const sampleReport = {
+		checkedClients: 2,
+		detectedClients: 1,
+		totalServers: 2,
+		verifiedServers: 1,
+		passedServers: 1,
+		securityScore: 72,
+		counts: { high: 1, medium: 0, low: 1 },
+		clients: [
+			{
+				client: "cursor" as const,
+				displayName: "Cursor|IDE",
+				detected: true,
+				servers: [
+					{
+						name: "custom|srv",
+						transport: "stdio" as const,
+						verifiedInRegistry: false,
+						score: 55,
+						highestSeverity: "high" as const,
+						findings: [
+							{
+								code: "plaintext-secret-env" as const,
+								severity: "high" as const,
+								message: "Token\nexposed | env",
+								remediation: "Use env var",
+							},
+							{
+								code: "unverified-registry-entry" as const,
+								severity: "low" as const,
+								message: "Custom server",
+								remediation: "Verify entry",
+							},
+						],
+					},
+					{
+						name: "github",
+						transport: "stdio" as const,
+						verifiedInRegistry: true,
+						score: 100,
+						highestSeverity: "none" as const,
+						findings: [],
+					},
+				],
+			},
+			{
+				client: "vscode" as const,
+				displayName: "VS Code",
+				detected: false,
+				servers: [],
+			},
+		],
+	};
+
+	assert.deepEqual(summarizeAuditReport(sampleReport), {
+		checkedClients: 2,
+		detectedClients: 1,
+		totalServers: 2,
+		verifiedServers: 1,
+		passedServers: 1,
+		securityScore: 72,
+		totalFindings: 2,
+		counts: { high: 1, medium: 0, low: 1 },
+	});
+
+	const mdFull = formatAuditMarkdown(sampleReport);
+	assert.match(mdFull, /## mcphub Security Audit Report/);
+	assert.match(mdFull, /- \*\*Security Score:\*\* `72\/100`/);
+	assert.match(mdFull, /- \*\*Detected Clients:\*\* `1\/2`/);
+	assert.match(mdFull, /- \*\*Servers Audited:\*\* `2` \(`1` verified, `1` clean\)/);
+	assert.match(mdFull, /- \*\*Findings:\*\* `2` \(`1` high, `0` medium, `1` low\)/);
+	assert.match(
+		mdFull,
+		/\| Cursor\\\|IDE \(`cursor`\) \| `custom\\\|srv` \| `stdio` \| `custom` \| `55\/100` \| \[HIGH\] plaintext-secret-env: Token exposed \\\| env; \[LOW\] unverified-registry-entry: Custom server \|/,
+	);
+	assert.match(
+		mdFull,
+		/\| Cursor\\\|IDE \(`cursor`\) \| `github` \| `stdio` \| `verified` \| `100\/100` \| — \|/,
+	);
+
+	const mdSummary = formatAuditMarkdown(sampleReport, { summaryOnly: true });
+	assert.match(mdSummary, /## mcphub Security Audit Report/);
+	assert.ok(!mdSummary.includes("| Client | Server |"));
+
+	const mdEmpty = formatAuditMarkdown({
+		checkedClients: 1,
+		detectedClients: 0,
+		totalServers: 0,
+		verifiedServers: 0,
+		passedServers: 0,
+		securityScore: 100,
+		counts: { high: 0, medium: 0, low: 0 },
+		clients: [{ client: "cursor", displayName: "Cursor", detected: false, servers: [] }],
+	});
+	assert.match(mdEmpty, /No MCP servers configured in the selected clients\./);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-audit-md-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevLocalAppData = process.env.LOCALAPPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = tmpHome;
+	process.env.LOCALAPPDATA = tmpHome;
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+	try {
+		const cursor = getClientByType("cursor");
+		cursor.addServer("custom-unverified", { command: "npx", args: ["-y", "custom-pkg"] });
+
+		const outFile = path.join(tmpHome, "reports", "audit.md");
+		await auditCommand.run?.({
+			args: {
+				client: "cursor",
+				detected: false,
+				"only-findings": false,
+				json: false,
+				sarif: false,
+				markdown: true,
+				output: outFile,
+				"summary-only": false,
+			},
+			rawArgs: [],
+			cmd: auditCommand,
+		} as never);
+		const written = fs.readFileSync(outFile, "utf-8");
+		assert.match(written, /## mcphub Security Audit Report/);
+		assert.match(written, /`custom-unverified`/);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
+		else process.env.LOCALAPPDATA = prevLocalAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
 });
