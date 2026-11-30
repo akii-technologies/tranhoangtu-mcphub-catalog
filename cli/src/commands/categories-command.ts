@@ -6,6 +6,7 @@ import { logger } from "../utils/logger.js";
 import { isNoEnvFlag, parseCsvFilter, parsePositiveLimit } from "./list-command.js";
 
 export type CategorySortField = "name" | "count" | "verified";
+export type CategoryOrder = "asc" | "desc";
 
 export interface CategorySummary {
 	category: string;
@@ -17,6 +18,7 @@ export interface CategorySummary {
 export interface CategoryFilterOptions {
 	query?: string;
 	sort?: CategorySortField;
+	order?: CategoryOrder;
 	limit?: number;
 	minCount?: number;
 	excludeCategory?: string;
@@ -46,6 +48,18 @@ export function parseCategorySort(raw: string | undefined): CategorySortField {
 }
 
 /**
+ * Parses `--order` for `mcphub categories` (`asc` or `desc`).
+ */
+export function parseCategoryOrder(raw: string | undefined): CategoryOrder | undefined {
+	if (raw === undefined || raw.trim() === "") return undefined;
+	const normalized = raw.trim().toLowerCase();
+	if (normalized === "asc" || normalized === "desc") {
+		return normalized;
+	}
+	throw new Error(`Invalid --order value: ${raw}. Expected asc or desc.`);
+}
+
+/**
  * Filters and sorts category summaries by search query, sort field, and limit.
  */
 export function filterAndSortCategories(
@@ -72,14 +86,18 @@ export function filterAndSortCategories(
 	});
 
 	const sortBy = opts.sort ?? "name";
+	const asc = opts.order ? opts.order === "asc" : sortBy === "name";
 	items = [...items].sort((a, b) => {
 		if (sortBy === "count") {
-			return b.total - a.total || a.category.localeCompare(b.category);
+			const diff = asc ? a.total - b.total : b.total - a.total;
+			return diff || a.category.localeCompare(b.category);
 		}
 		if (sortBy === "verified") {
-			return b.verified - a.verified || b.total - a.total || a.category.localeCompare(b.category);
+			const verDiff = asc ? a.verified - b.verified : b.verified - a.verified;
+			const totalDiff = asc ? a.total - b.total : b.total - a.total;
+			return verDiff || totalDiff || a.category.localeCompare(b.category);
 		}
-		return a.category.localeCompare(b.category);
+		return asc ? a.category.localeCompare(b.category) : b.category.localeCompare(a.category);
 	});
 
 	if (opts.limit !== undefined) {
@@ -135,6 +153,10 @@ export const categoriesCommand = defineCommand({
 			type: "string",
 			description: "Sort categories by: name, count, verified (default: name)",
 		},
+		order: {
+			type: "string",
+			description: "Sort direction: asc or desc (default: asc for name, desc for count/verified)",
+		},
 		limit: {
 			type: "string",
 			description: "Limit maximum number of categories displayed",
@@ -156,10 +178,12 @@ export const categoriesCommand = defineCommand({
 	},
 	run({ args }) {
 		let sortField: CategorySortField;
+		let orderField: CategoryOrder | undefined;
 		let limitCount: number | undefined;
 		let minCount: number | undefined;
 		try {
 			sortField = parseCategorySort(args.sort as string | undefined);
+			orderField = parseCategoryOrder(args.order as string | undefined);
 			limitCount = parsePositiveLimit(args.limit as string | undefined);
 			minCount = parseMinCount(args["min-count"] as string | undefined);
 		} catch (err) {
@@ -185,6 +209,7 @@ export const categoriesCommand = defineCommand({
 		const categories = filterAndSortCategories(summarizeCategories(scoped), {
 			query,
 			sort: sortField,
+			order: orderField,
 			limit: limitCount,
 			minCount,
 			excludeCategory: args.exclude as string | undefined,

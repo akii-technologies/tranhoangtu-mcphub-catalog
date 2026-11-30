@@ -13,6 +13,7 @@ import {
 } from "../src/commands/bundle-command.js";
 import {
 	filterAndSortCategories,
+	parseCategoryOrder,
 	parseCategorySort,
 	parseMinCount,
 	summarizeCategories,
@@ -248,7 +249,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.36.0");
+	assert.equal(APP_VERSION, "0.37.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1024,6 +1025,11 @@ test("parseCategorySort, filterAndSortCategories, and uninstall exit-code helper
 	assert.equal(parseCategorySort("verified"), "verified");
 	assert.throws(() => parseCategorySort("stars"), /Invalid --sort value/);
 
+	assert.equal(parseCategoryOrder(undefined), undefined);
+	assert.equal(parseCategoryOrder(" ASC "), "asc");
+	assert.equal(parseCategoryOrder("desc"), "desc");
+	assert.throws(() => parseCategoryOrder("random"), /Invalid --order value/);
+
 	assert.equal(parseMinCount(undefined), undefined);
 	assert.equal(parseMinCount("  "), undefined);
 	assert.equal(parseMinCount("3"), 3);
@@ -1044,6 +1050,14 @@ test("parseCategorySort, filterAndSortCategories, and uninstall exit-code helper
 	);
 	assert.deepEqual(
 		filterAndSortCategories(summaries, { sort: "verified" }).map((c) => c.category),
+		["web", "database", "ai"],
+	);
+	assert.deepEqual(
+		filterAndSortCategories(summaries, { sort: "count", order: "asc" }).map((c) => c.category),
+		["ai", "database", "web"],
+	);
+	assert.deepEqual(
+		filterAndSortCategories(summaries, { sort: "name", order: "desc" }).map((c) => c.category),
 		["web", "database", "ai"],
 	);
 	assert.deepEqual(
@@ -1653,7 +1667,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.36.0");
+		assert.equal(APP_VERSION, "0.37.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1887,7 +1901,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.36.0");
+	assert.equal(APP_VERSION, "0.37.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
