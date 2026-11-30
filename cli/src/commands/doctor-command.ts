@@ -5,6 +5,7 @@ import pc from "picocolors";
 import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType, ServerEntry } from "../clients/types.js";
 import { logger } from "../utils/logger.js";
+import { parseExportServerList } from "./export-command.js";
 import { parseClientFilter } from "./install-command.js";
 
 export type HealthSeverity = "healthy" | "warning" | "error";
@@ -207,19 +208,31 @@ export function parseDoctorTransport(raw?: string): DoctorTransportFilter | unde
  */
 export function filterDoctorReport(
 	report: DoctorReport,
-	opts: { detectedOnly?: boolean; unhealthyOnly?: boolean; transport?: DoctorTransportFilter } = {},
+	opts: {
+		detectedOnly?: boolean;
+		unhealthyOnly?: boolean;
+		transport?: DoctorTransportFilter;
+		excludeServers?: string[];
+	} = {},
 ): DoctorReport {
+	const excludeSet =
+		opts.excludeServers && opts.excludeServers.length > 0
+			? new Set(opts.excludeServers)
+			: undefined;
 	const clients: ClientDiagnostic[] = [];
 	for (const client of report.clients) {
 		if (opts.detectedOnly && !client.detected) continue;
 		let servers = client.servers;
+		if (excludeSet) {
+			servers = servers.filter((s) => !excludeSet.has(s.name));
+		}
 		if (opts.transport) {
 			servers = servers.filter((s) => s.transport === opts.transport);
 		}
 		if (opts.unhealthyOnly) {
 			servers = servers.filter((s) => s.status !== "healthy");
 		}
-		if ((opts.unhealthyOnly || opts.transport) && servers.length === 0) continue;
+		if ((opts.unhealthyOnly || opts.transport || excludeSet) && servers.length === 0) continue;
 		clients.push({ ...client, servers });
 	}
 
@@ -287,6 +300,10 @@ export const doctorCommand = defineCommand({
 			description: "Filter diagnostics to a single MCP server name",
 			alias: "s",
 		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated MCP server name(s) to exclude from diagnostics",
+		},
 		transport: {
 			type: "string",
 			description: "Filter diagnostics by server transport (stdio|remote|invalid)",
@@ -327,10 +344,12 @@ export const doctorCommand = defineCommand({
 		let failOn: FailOnThreshold | undefined;
 		let targetClients: ClientType[];
 		let transport: DoctorTransportFilter | undefined;
+		let excludeServers: string[];
 		try {
 			failOn = validateFailOn(rawFailOn);
 			targetClients = parseClientFilter(args.client as string | undefined, validClients);
 			transport = parseDoctorTransport(args.transport as string | undefined);
+			excludeServers = parseExportServerList(args.exclude as string | undefined);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			if (args.json) {
@@ -346,6 +365,7 @@ export const doctorCommand = defineCommand({
 			detectedOnly: Boolean(args.detected),
 			unhealthyOnly: Boolean(args.unhealthy),
 			transport,
+			excludeServers,
 		});
 		if (args.json) {
 			console.log(JSON.stringify(report, null, 2));

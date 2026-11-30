@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.30.0");
+	assert.equal(APP_VERSION, "0.31.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1653,7 +1653,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.30.0");
+		assert.equal(APP_VERSION, "0.31.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1665,4 +1665,69 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		else process.env.XDG_CONFIG_HOME = prevXdg;
 		fs.rmSync(tmpHome, { recursive: true, force: true });
 	}
+});
+
+test("filterDoctorReport supports excludeServers alongside parseExportServerList", () => {
+	const excludeServers = parseExportServerList(" memory , , memory ");
+	assert.deepEqual(excludeServers, ["memory", "memory"]);
+
+	const rawReport = {
+		checkedClients: 2,
+		detectedClients: 2,
+		totalServers: 3,
+		healthy: 2,
+		warnings: 1,
+		errors: 0,
+		clients: [
+			{
+				client: "gemini-cli" as const,
+				displayName: "Gemini CLI",
+				detected: true,
+				servers: [
+					{
+						name: "github",
+						transport: "stdio" as const,
+						status: "healthy" as const,
+						issues: [],
+						fixes: [],
+					},
+					{
+						name: "memory",
+						transport: "stdio" as const,
+						status: "warning" as const,
+						issues: ["warn"],
+						fixes: [],
+					},
+				],
+			},
+			{
+				client: "cursor" as const,
+				displayName: "Cursor",
+				detected: true,
+				servers: [
+					{
+						name: "memory",
+						transport: "stdio" as const,
+						status: "healthy" as const,
+						issues: [],
+						fixes: [],
+					},
+				],
+			},
+		],
+	};
+
+	const filtered = filterDoctorReport(rawReport, { excludeServers });
+	assert.equal(filtered.checkedClients, 1);
+	assert.equal(filtered.totalServers, 1);
+	assert.equal(filtered.warnings, 0);
+	assert.equal(filtered.healthy, 1);
+	assert.deepEqual(
+		filtered.clients.map((c) => c.client),
+		["gemini-cli"],
+	);
+	assert.deepEqual(
+		filtered.clients[0]?.servers.map((s) => s.name),
+		["github"],
+	);
 });
