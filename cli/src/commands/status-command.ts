@@ -4,6 +4,7 @@ import { getClientByType, getValidClientTypes } from "../clients/client-detector
 import type { ClientType } from "../clients/types.js";
 import { parseServerFilter } from "../core/client-differ.js";
 import { logger } from "../utils/logger.js";
+import { parseExportServerList } from "./export-command.js";
 import { parseClientFilter } from "./install-command.js";
 
 export interface ClientStatusEntry {
@@ -17,6 +18,7 @@ export interface InspectClientStatusOptions {
 	onlyDetected?: boolean;
 	onlyConfigured?: boolean;
 	server?: string;
+	excludeServers?: string[];
 }
 
 export function hasStatusFailure(entries: ClientStatusEntry[], requireServer?: string): boolean {
@@ -41,27 +43,38 @@ export function inspectClientStatus(
 			? [targetClient]
 			: getValidClientTypes();
 	const serverFilters = parseServerFilter(options.server);
+	const excludeSet =
+		options.excludeServers && options.excludeServers.length > 0
+			? new Set(options.excludeServers)
+			: undefined;
 	const entries = types.map((clientType) => {
 		const handler = getClientByType(clientType);
 		const detected = handler.isInstalled();
 		const allServers = detected ? Object.keys(handler.listServers()).sort() : [];
-		const servers = serverFilters
-			? allServers.filter((name) => serverFilters.includes(name))
+		const allowedServers = excludeSet
+			? allServers.filter((name) => !excludeSet.has(name))
 			: allServers;
+		const servers = serverFilters
+			? allowedServers.filter((name) => serverFilters.includes(name))
+			: allowedServers;
 		return {
 			client: handler.type,
 			displayName: handler.displayName,
 			detected,
 			servers,
+			_hadServers: allServers.length > 0,
 		};
 	});
 
-	return entries.filter((entry) => {
-		if (options.onlyDetected && !entry.detected) return false;
-		if (options.onlyConfigured && entry.servers.length === 0) return false;
-		if (serverFilters && entry.servers.length === 0) return false;
-		return true;
-	});
+	return entries
+		.filter((entry) => {
+			if (options.onlyDetected && !entry.detected) return false;
+			if (options.onlyConfigured && entry.servers.length === 0) return false;
+			if (excludeSet && entry._hadServers && entry.servers.length === 0) return false;
+			if (serverFilters && entry.servers.length === 0) return false;
+			return true;
+		})
+		.map(({ _hadServers: _, ...rest }) => rest);
 }
 
 export const statusCommand = defineCommand({
@@ -79,6 +92,10 @@ export const statusCommand = defineCommand({
 			type: "string",
 			description: "Comma-separated server name(s) required on matching clients",
 			alias: "s",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated server name(s) to exclude from status output",
 		},
 		detected: {
 			type: "boolean",
@@ -117,11 +134,13 @@ export const statusCommand = defineCommand({
 		}
 
 		const serverArg = typeof args.server === "string" ? args.server : undefined;
+		const excludeServers = parseExportServerList(args.exclude as string | undefined);
 		const onlyConfigured = Boolean(args["non-empty"] ?? (args as Record<string, unknown>).nonEmpty);
 		const entries = inspectClientStatus(targetClients.length > 0 ? targetClients : undefined, {
 			onlyDetected: Boolean(args.detected),
 			onlyConfigured,
 			server: serverArg,
+			excludeServers,
 		});
 		if (args["exit-code"] && hasStatusFailure(entries, serverArg)) {
 			process.exitCode = 1;

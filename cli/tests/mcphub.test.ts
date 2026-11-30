@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.31.0");
+	assert.equal(APP_VERSION, "0.32.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1653,7 +1653,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.31.0");
+		assert.equal(APP_VERSION, "0.32.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1730,4 +1730,53 @@ test("filterDoctorReport supports excludeServers alongside parseExportServerList
 		filtered.clients[0]?.servers.map((s) => s.name),
 		["github"],
 	);
+});
+
+test("inspectClientStatus supports excludeServers alongside multi-client and --server filtering", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-wave32-status-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("github", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-github"],
+		});
+		gemini.addServer("memory", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-memory"],
+		});
+
+		const opencode = getClientByType("opencode");
+		opencode.addServer("memory", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-memory"],
+		});
+
+		const entries = inspectClientStatus(["gemini-cli", "opencode"], {
+			excludeServers: ["memory"],
+		});
+		assert.deepEqual(
+			entries.map((e) => ({ client: e.client, servers: e.servers })),
+			[{ client: "gemini-cli", servers: ["github"] }],
+		);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });
