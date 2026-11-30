@@ -18,23 +18,47 @@ import {
 	listAllBundles,
 	resolveBundleServers,
 } from "../core/registry-loader.js";
+import { logger } from "../utils/logger.js";
+import { type CategoryOrder, parseCategoryOrder } from "./categories-command.js";
 import { formatServerEnvBlock, getSortedServerEnvEntries } from "./info-command.js";
-import { parseCsvFilter } from "./list-command.js";
+import { parseCsvFilter, parsePositiveLimit } from "./list-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
+export type BundleSortField = "name" | "servers";
+
 /**
- * Filters curated bundles by member server name, bundle category, excluded bundle names, or keyword query.
+ * Parses `--sort` for `mcphub bundle list` (`name` or `servers`).
+ */
+export function parseBundleSort(raw: string | undefined): BundleSortField {
+	if (raw === undefined || raw.trim() === "") return "name";
+	const normalized = raw.trim().toLowerCase();
+	if (normalized === "name" || normalized === "servers") {
+		return normalized;
+	}
+	throw new Error(`Invalid --sort value: ${raw}. Expected name or servers.`);
+}
+
+/**
+ * Filters, optionally sorts, and limits curated bundles.
  */
 export function filterBundles(
 	bundles: RegistryBundle[],
-	opts: { server?: string; category?: string; exclude?: string; query?: string },
+	opts: {
+		server?: string;
+		category?: string;
+		exclude?: string;
+		query?: string;
+		sort?: BundleSortField;
+		order?: CategoryOrder;
+		limit?: number;
+	},
 ): RegistryBundle[] {
 	const wantServer = opts.server?.trim().toLowerCase();
 	const wantCategory = opts.category?.trim().toLowerCase();
 	const excluded = new Set(parseCsvFilter(opts.exclude));
 	const wantQuery = opts.query?.trim().toLowerCase();
-	return bundles.filter((b) => {
+	let items = bundles.filter((b) => {
 		if (excluded.has(b.name.toLowerCase())) {
 			return false;
 		}
@@ -52,6 +76,23 @@ export function filterBundles(
 		}
 		return true;
 	});
+	if (opts.sort !== undefined || opts.order !== undefined) {
+		const sortBy = opts.sort ?? "name";
+		const asc = opts.order ? opts.order === "asc" : sortBy === "name";
+		items = [...items].sort((a, b) => {
+			if (sortBy === "servers") {
+				const diff = asc
+					? a.servers.length - b.servers.length
+					: b.servers.length - a.servers.length;
+				return diff || a.name.localeCompare(b.name);
+			}
+			return asc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+		});
+	}
+	if (opts.limit !== undefined) {
+		return items.slice(0, opts.limit);
+	}
+	return items;
 }
 
 /**
@@ -127,6 +168,19 @@ const listCmd = defineCommand({
 			description: "Filter bundles by keyword across name, description, category, or servers",
 			alias: "q",
 		},
+		sort: {
+			type: "string",
+			description: "Sort bundles by: name or servers (default: name)",
+		},
+		order: {
+			type: "string",
+			description: "Sort direction: asc or desc (default: asc for name, desc for servers)",
+		},
+		limit: {
+			type: "string",
+			description: "Limit maximum number of bundles displayed",
+			alias: "n",
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -134,11 +188,32 @@ const listCmd = defineCommand({
 		},
 	},
 	async run({ args }) {
+		let sortField: BundleSortField | undefined;
+		let orderField: CategoryOrder | undefined;
+		let limitCount: number | undefined;
+		try {
+			sortField =
+				args.sort !== undefined ? parseBundleSort(args.sort as string | undefined) : undefined;
+			orderField = parseCategoryOrder(args.order as string | undefined);
+			limitCount = parsePositiveLimit(args.limit as string | undefined);
+		} catch (err) {
+			const msg = (err as Error).message;
+			if (args.json) {
+				console.log(JSON.stringify({ error: msg }, null, 2));
+			} else {
+				logger.error(msg);
+			}
+			process.exit(1);
+		}
+
 		const bundles = filterBundles(listAllBundles(), {
 			server: args.server,
 			category: args.category,
 			exclude: args.exclude,
 			query: args.search,
+			sort: sortField,
+			order: orderField,
+			limit: limitCount,
 		});
 		if (args.json) {
 			console.log(

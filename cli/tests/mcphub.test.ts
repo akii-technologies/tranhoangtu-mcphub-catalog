@@ -10,6 +10,7 @@ import {
 	collectBundleEnvSummary,
 	exportBundleConfig,
 	filterBundles,
+	parseBundleSort,
 } from "../src/commands/bundle-command.js";
 import {
 	filterAndSortCategories,
@@ -249,7 +250,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.37.0");
+	assert.equal(APP_VERSION, "0.38.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1667,7 +1668,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.37.0");
+		assert.equal(APP_VERSION, "0.38.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1901,7 +1902,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.37.0");
+	assert.equal(APP_VERSION, "0.38.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1941,5 +1942,31 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 	assert.deepEqual(
 		filterBundles(sampleBundles, { category: "analytics", exclude: "data-science" }),
 		[],
+	);
+
+	assert.equal(parseBundleSort(undefined), "name");
+	assert.equal(parseBundleSort("SERVERS"), "servers");
+	assert.throws(() => parseBundleSort("bogus"), /Invalid --sort value/);
+
+	assert.deepEqual(
+		filterBundles(sampleBundles, { sort: "servers" }).map((b) => b.name),
+		["data-science", "devops", "full-stack"],
+	);
+	const variedBundles = [
+		{ ...sampleBundles[0], name: "alpha-3", servers: ["a", "b", "c"] },
+		{ ...sampleBundles[1], name: "beta-1", servers: ["a"] },
+		{ ...sampleBundles[2], name: "gamma-2", servers: ["a", "b"] },
+	];
+	assert.deepEqual(
+		filterBundles(variedBundles, { sort: "servers", order: "desc", limit: 2 }).map((b) => b.name),
+		["alpha-3", "gamma-2"],
+	);
+	assert.deepEqual(
+		filterBundles(variedBundles, { sort: "servers", order: "asc", limit: 2 }).map((b) => b.name),
+		["beta-1", "gamma-2"],
+	);
+	assert.deepEqual(
+		filterBundles(variedBundles, { order: "desc", limit: 2 }).map((b) => b.name),
+		["gamma-2", "beta-1"],
 	);
 });
