@@ -32,6 +32,10 @@ export const diffCommand = defineCommand({
 			description: "Comma-separated server names to compare",
 			alias: "s",
 		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated server names to exclude from diff",
+		},
 		"only-changed": {
 			type: "boolean",
 			description: "Hide identical servers from diff output",
@@ -55,12 +59,13 @@ export const diffCommand = defineCommand({
 			args["only-changed"] ?? (args as Record<string, unknown>).onlyChanged,
 		);
 		const serverFilter = parseServerFilter(args.server as string | undefined);
+		const excludeFilter = parseServerFilter(args.exclude as string | undefined);
 		const left = args.left as ClientType;
 		const right = args.right as ClientType;
 
 		let report: ReturnType<typeof diffClientConfigs>;
 		try {
-			report = diffClientConfigs(left, right, serverFilter);
+			report = diffClientConfigs(left, right, serverFilter, excludeFilter);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			if (isJson) {

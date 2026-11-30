@@ -70,6 +70,7 @@ export function diffClientConfigs(
 	left: ClientType,
 	right: ClientType,
 	serverFilter?: string[],
+	excludeServers?: string[],
 ): ClientDiffReport {
 	const valid = new Set(getValidClientTypes());
 	if (!valid.has(left)) {
@@ -84,10 +85,12 @@ export function diffClientConfigs(
 	const leftServers = leftHandler.listServers();
 	const rightServers = rightHandler.listServers();
 	const filterSet = serverFilter && serverFilter.length > 0 ? new Set(serverFilter) : undefined;
+	const excludeSet =
+		excludeServers && excludeServers.length > 0 ? new Set(excludeServers) : undefined;
 
 	const names = new Set(
 		[...Object.keys(leftServers), ...Object.keys(rightServers)].filter(
-			(n) => !filterSet || filterSet.has(n),
+			(n) => (!filterSet || filterSet.has(n)) && (!excludeSet || !excludeSet.has(n)),
 		),
 	);
 	const onlyLeft: string[] = [];
@@ -129,4 +132,29 @@ export function diffClientConfigs(
  */
 export function hasClientDiff(report: ClientDiffReport): boolean {
 	return report.onlyLeft.length > 0 || report.onlyRight.length > 0 || report.changed.length > 0;
+}
+
+/**
+ * Summarizes comparison counts across a client diff report.
+ */
+export function summarizeClientDiff(report: ClientDiffReport): {
+	totalCompared: number;
+	onlyLeftCount: number;
+	onlyRightCount: number;
+	changedCount: number;
+	identicalCount: number;
+	hasDiff: boolean;
+} {
+	const onlyLeftCount = report.onlyLeft.length;
+	const onlyRightCount = report.onlyRight.length;
+	const changedCount = report.changed.length;
+	const identicalCount = report.identical.length;
+	return {
+		totalCompared: onlyLeftCount + onlyRightCount + changedCount + identicalCount,
+		onlyLeftCount,
+		onlyRightCount,
+		changedCount,
+		identicalCount,
+		hasDiff: hasClientDiff(report),
+	};
 }

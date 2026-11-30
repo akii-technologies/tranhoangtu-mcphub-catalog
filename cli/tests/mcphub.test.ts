@@ -50,6 +50,7 @@ import {
 	diffClientConfigs,
 	hasClientDiff,
 	parseServerFilter,
+	summarizeClientDiff,
 } from "../src/core/client-differ.js";
 import { syncClientServers } from "../src/core/client-syncer.js";
 import {
@@ -247,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.28.0");
+	assert.equal(APP_VERSION, "0.29.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1103,6 +1104,19 @@ test("diffClientConfigs supports serverFilter, applyOnlyChanged, and install --d
 		const hiddenIdentical = applyOnlyChanged(scoped, true);
 		assert.deepEqual(hiddenIdentical.identical, []);
 		assert.deepEqual(hiddenIdentical.onlyLeft, ["github"]);
+
+		const excluded = diffClientConfigs("gemini-cli", "opencode", undefined, ["github"]);
+		assert.deepEqual(excluded.identical, ["fetch"]);
+		assert.deepEqual(excluded.onlyLeft, []);
+		assert.deepEqual(excluded.onlyRight, ["postgres"]);
+		assert.deepEqual(summarizeClientDiff(excluded), {
+			totalCompared: 2,
+			onlyLeftCount: 0,
+			onlyRightCount: 1,
+			changedCount: 0,
+			identicalCount: 1,
+			hasDiff: true,
+		});
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
