@@ -14,6 +14,7 @@ import {
 import {
 	filterAndSortCategories,
 	parseCategorySort,
+	parseMinCount,
 	summarizeCategories,
 } from "../src/commands/categories-command.js";
 import {
@@ -246,7 +247,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.27.0");
+	assert.equal(APP_VERSION, "0.28.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1022,9 +1023,23 @@ test("parseCategorySort, filterAndSortCategories, and uninstall exit-code helper
 	assert.equal(parseCategorySort("verified"), "verified");
 	assert.throws(() => parseCategorySort("stars"), /Invalid --sort value/);
 
+	assert.equal(parseMinCount(undefined), undefined);
+	assert.equal(parseMinCount("  "), undefined);
+	assert.equal(parseMinCount("3"), 3);
+	assert.throws(() => parseMinCount("0"), /Invalid --min-count value/);
+	assert.throws(() => parseMinCount("bad"), /Invalid --min-count value/);
+
 	assert.deepEqual(
 		filterAndSortCategories(summaries, { sort: "count", limit: 2 }).map((c) => c.category),
 		["web", "database"],
+	);
+	assert.deepEqual(
+		filterAndSortCategories(summaries, {
+			minCount: 3,
+			excludeCategory: "WEB, other",
+			sort: "count",
+		}).map((c) => c.category),
+		["database"],
 	);
 	assert.deepEqual(
 		filterAndSortCategories(summaries, { sort: "verified" }).map((c) => c.category),

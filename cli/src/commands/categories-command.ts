@@ -3,7 +3,7 @@ import pc from "picocolors";
 import type { RegistryServer } from "../clients/types.js";
 import { listAllServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
-import { isNoEnvFlag, parsePositiveLimit } from "./list-command.js";
+import { isNoEnvFlag, parseCsvFilter, parsePositiveLimit } from "./list-command.js";
 
 export type CategorySortField = "name" | "count" | "verified";
 
@@ -18,6 +18,19 @@ export interface CategoryFilterOptions {
 	query?: string;
 	sort?: CategorySortField;
 	limit?: number;
+	minCount?: number;
+	excludeCategory?: string;
+}
+
+/**
+ * Parses `--min-count` as a positive integer or returns undefined when omitted.
+ */
+export function parseMinCount(raw: string | undefined): number | undefined {
+	try {
+		return parsePositiveLimit(raw);
+	} catch {
+		throw new Error(`Invalid --min-count value: ${raw}. Expected a positive integer.`);
+	}
 }
 
 /**
@@ -39,14 +52,24 @@ export function filterAndSortCategories(
 	categories: CategorySummary[],
 	opts: CategoryFilterOptions = {},
 ): CategorySummary[] {
+	const excluded = new Set(parseCsvFilter(opts.excludeCategory));
 	const query = opts.query?.trim().toLowerCase();
-	let items = query
-		? categories.filter(
-				(c) =>
-					c.category.toLowerCase().includes(query) ||
-					c.servers.some((s) => s.toLowerCase().includes(query)),
-			)
-		: [...categories];
+	let items = categories.filter((c) => {
+		if (excluded.size > 0 && excluded.has(c.category.toLowerCase())) {
+			return false;
+		}
+		if (opts.minCount !== undefined && c.total < opts.minCount) {
+			return false;
+		}
+		if (
+			query &&
+			!c.category.toLowerCase().includes(query) &&
+			!c.servers.some((s) => s.toLowerCase().includes(query))
+		) {
+			return false;
+		}
+		return true;
+	});
 
 	const sortBy = opts.sort ?? "name";
 	items = [...items].sort((a, b) => {
@@ -117,6 +140,14 @@ export const categoriesCommand = defineCommand({
 			description: "Limit maximum number of categories displayed",
 			alias: "n",
 		},
+		"min-count": {
+			type: "string",
+			description: "Include only categories with at least N servers",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated category names to exclude",
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -126,9 +157,11 @@ export const categoriesCommand = defineCommand({
 	run({ args }) {
 		let sortField: CategorySortField;
 		let limitCount: number | undefined;
+		let minCount: number | undefined;
 		try {
 			sortField = parseCategorySort(args.sort as string | undefined);
 			limitCount = parsePositiveLimit(args.limit as string | undefined);
+			minCount = parseMinCount(args["min-count"] as string | undefined);
 		} catch (err) {
 			const msg = (err as Error).message;
 			if (args.json) {
@@ -153,6 +186,8 @@ export const categoriesCommand = defineCommand({
 			query,
 			sort: sortField,
 			limit: limitCount,
+			minCount,
+			excludeCategory: args.exclude as string | undefined,
 		});
 		const matchedServers = categories.reduce((sum, c) => sum + c.total, 0);
 

@@ -1,5 +1,5 @@
 export const APP_NAME = "mcphub";
-export const APP_VERSION = "0.27.0";
+export const APP_VERSION = "0.28.0";
 
 // Remote registry fallback URL
 export const REGISTRY_REMOTE_URL =
