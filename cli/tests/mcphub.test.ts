@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.34.0");
+	assert.equal(APP_VERSION, "0.35.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1653,7 +1653,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.34.0");
+		assert.equal(APP_VERSION, "0.35.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1864,11 +1864,28 @@ test("filterImportSnapshot supports excludeServers across mcpServers and client 
 			},
 		},
 	};
-	const combined = filterImportSnapshot(clientSnapshot, ["github", "memory", "fetch"], [
-		"MEMORY",
-	]) as {
+	const combined = filterImportSnapshot(
+		clientSnapshot,
+		["github", "memory", "fetch"],
+		["MEMORY"],
+	) as {
 		clients: Record<string, Record<string, unknown>>;
 	};
 	assert.deepEqual(Object.keys(combined.clients.cursor ?? {}), ["github"]);
 	assert.deepEqual(Object.keys(combined.clients.vscode ?? {}), ["fetch"]);
+});
+
+test("filterServers supports exclude CSV across list and search cleanly", () => {
+	const dbServers = filterServers(searchServers("database"), {});
+	assert.ok(dbServers.length >= 2);
+	const firstTarget = dbServers[0]?.name ?? "";
+	const excluded = filterServers(dbServers, {
+		exclude: ` ${firstTarget.toUpperCase()} , , missing `,
+	});
+	assert.equal(excluded.length, dbServers.length - 1);
+	assert.equal(
+		excluded.some((s) => s.name === firstTarget),
+		false,
+	);
+	assert.equal(APP_VERSION, "0.35.0");
 });

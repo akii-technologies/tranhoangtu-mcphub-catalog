@@ -10,6 +10,7 @@ export interface ListFilterOptions {
 	category?: string;
 	tag?: string;
 	source?: string;
+	exclude?: string;
 	verified?: boolean;
 	noEnv?: boolean;
 	limit?: number;
@@ -96,9 +97,11 @@ export function filterServers(
 	const category = opts.category?.trim().toLowerCase();
 	const tags = parseCsvFilter(opts.tag);
 	const sources = parseCsvFilter(opts.source);
+	const excluded = new Set(parseCsvFilter(opts.exclude));
 
 	const matched = servers.filter((s) => {
 		if (category && s.category.toLowerCase() !== category) return false;
+		if (excluded.has(s.name.toLowerCase())) return false;
 		if (sources.length > 0 && !sources.includes(s.source.toLowerCase())) return false;
 		if (opts.verified && !s.verified) return false;
 		if (tags.length > 0 && !(s.tags ?? []).some((t) => tags.includes(t.toLowerCase())))
@@ -135,6 +138,10 @@ export const listCommand = defineCommand({
 			type: "string",
 			description: "Filter by package source(s) (comma-separated, e.g. npm,pypi,docker)",
 			alias: "s",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated server names to exclude from results",
 		},
 		verified: {
 			type: "boolean",
@@ -184,6 +191,7 @@ export const listCommand = defineCommand({
 			category: args.category,
 			tag: args.tag,
 			source: args.source,
+			exclude: args.exclude,
 			verified: Boolean(args.verified),
 			noEnv,
 			limit,
@@ -197,7 +205,7 @@ export const listCommand = defineCommand({
 
 		if (filtered.length === 0) {
 			logger.warn(
-				args.category || args.tag || args.source || args.verified || noEnv
+				args.category || args.tag || args.source || args.exclude || args.verified || noEnv
 					? "No servers matched the specified filters."
 					: "Registry is empty.",
 			);

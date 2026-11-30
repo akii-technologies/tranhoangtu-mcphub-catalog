@@ -42,11 +42,11 @@ npx mcphub search postgres --category database --verified --json
 # Summarize registry categories
 npx mcphub categories --json
 
-# List all available servers (filter or sort by category, comma-separated tags/sources, verified, env-free, or limit)
+# List all available servers (filter or sort by category, comma-separated tags/sources, exclude, verified, env-free, or limit)
 npx mcphub list
-npx mcphub list --tag search,web --source npm,pypi --verified --sort verified
+npx mcphub list --tag search,web --source npm,pypi --exclude brave-search --verified --sort verified
 npx mcphub list --no-env --sort name --limit 10
-npx mcphub search database --no-env --sort verified --limit 5 --exit-code
+npx mcphub search database --exclude sqlite --no-env --sort verified --limit 5 --exit-code
 
 # Show server details, emit a ready-to-paste .mcp.json snippet, or generate a .env template
 npx mcphub info postgres

@@ -43,6 +43,10 @@ export const searchCommand = defineCommand({
 			description: "Filter matches by package source(s) (comma-separated, e.g. npm,pypi,docker)",
 			alias: "s",
 		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated server names to exclude from results",
+		},
 		verified: {
 			type: "boolean",
 			description: "Only show verified servers",
@@ -95,6 +99,7 @@ export const searchCommand = defineCommand({
 			category: args.category,
 			tag: args.tag,
 			source: args.source,
+			exclude: args.exclude,
 			verified: Boolean(args.verified),
 			noEnv,
 			limit,
