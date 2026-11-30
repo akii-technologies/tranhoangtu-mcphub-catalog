@@ -25,6 +25,7 @@ export interface SyncOptions {
 	overwrite?: boolean;
 	prune?: boolean;
 	servers?: string[];
+	excludeServers?: string[];
 }
 
 /**
@@ -54,8 +55,11 @@ export function syncClientServers(options: SyncOptions): SyncReport {
 		options.servers && options.servers.length > 0
 			? new Set(options.servers.map((name) => name.trim()).filter(Boolean))
 			: null;
+	const excludeSet = new Set(
+		(options.excludeServers ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean),
+	);
 	const sourceNames = Object.keys(sourceServers)
-		.filter((name) => (allowList ? allowList.has(name) : true))
+		.filter((name) => (allowList ? allowList.has(name) : true) && !excludeSet.has(name.toLowerCase()))
 		.sort();
 
 	const targetTypes: ClientType[] = options.to
@@ -87,7 +91,10 @@ export function syncClientServers(options: SyncOptions): SyncReport {
 
 		if (prune) {
 			for (const existingName of Object.keys(existing).sort()) {
-				if (!Object.hasOwn(sourceServers, existingName)) {
+				if (
+					!excludeSet.has(existingName.toLowerCase()) &&
+					!Object.hasOwn(sourceServers, existingName)
+				) {
 					if (!dryRun) {
 						targetHandler.removeServer(existingName);
 					}

@@ -3,6 +3,7 @@ import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
 import { type SyncReport, syncClientServers } from "../core/client-syncer.js";
+import { parseExportServerList } from "./export-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -28,6 +29,10 @@ export const syncCommand = defineCommand({
 		server: {
 			type: "string",
 			description: "Comma-separated list of server names to sync from source",
+		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated list of server names to exclude from sync and prune",
 		},
 		"dry-run": {
 			type: "boolean",
@@ -59,11 +64,8 @@ export const syncCommand = defineCommand({
 	async run({ args }) {
 		const isJson = Boolean(args.json);
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
-		const rawServers = typeof args.server === "string" ? args.server : "";
-		const servers = rawServers
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean);
+		const servers = parseExportServerList(args.server as string | undefined);
+		const excludeServers = parseExportServerList(args.exclude as string | undefined);
 
 		const fail = (message: string): never => {
 			if (isJson) {
@@ -92,7 +94,8 @@ export const syncCommand = defineCommand({
 				dryRun: isDryRun,
 				overwrite: Boolean(args.overwrite),
 				prune: Boolean(args.prune),
-				servers: servers.length > 0 ? servers : undefined,
+				servers,
+				excludeServers,
 			});
 		} catch (err) {
 			return fail(err instanceof Error ? err.message : String(err));

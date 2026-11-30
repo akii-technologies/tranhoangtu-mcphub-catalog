@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.32.0");
+	assert.equal(APP_VERSION, "0.33.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1653,7 +1653,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.32.0");
+		assert.equal(APP_VERSION, "0.33.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1768,6 +1768,63 @@ test("inspectClientStatus supports excludeServers alongside multi-client and --s
 			entries.map((e) => ({ client: e.client, servers: e.servers })),
 			[{ client: "gemini-cli", servers: ["github"] }],
 		);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("syncClientServers excludeServers skips copying and preserves excluded target entries on prune", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-wave33-sync-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		gemini.addServer("github", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-github"],
+		});
+		gemini.addServer("secret-mcp", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-secret"],
+		});
+
+		const opencode = getClientByType("opencode");
+		opencode.addServer("local-only", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-local"],
+		});
+		opencode.addServer("stale-server", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-stale"],
+		});
+
+		const report = syncClientServers({
+			from: "gemini-cli",
+			to: "opencode",
+			prune: true,
+			excludeServers: ["Secret-MCP", "local-only"],
+		});
+
+		assert.equal(report.sourceServerCount, 1);
+		assert.deepEqual(report.targets[0]?.synced, ["github"]);
+		assert.deepEqual(report.targets[0]?.pruned, ["stale-server"]);
+		assert.deepEqual(Object.keys(opencode.listServers()).sort(), ["github", "local-only"]);
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
