@@ -78,7 +78,7 @@ npx mcphub sync --from cursor --to opencode --exclude memory --prune --dry-run
 npx mcphub export -o mcphub-snapshot.json --exit-code
 npx mcphub export --format mcp-servers --server github,fetch --exclude memory -o mcp-servers.json --exit-code
 npx mcphub import mcp-servers.json --server github --dry-run --json
-npx mcphub import mcphub-snapshot.json --overwrite --json
+npx mcphub import mcphub-snapshot.json --exclude memory --overwrite --json
 
 # Remove a server from AI clients (supports comma-separated --client and --exit-code)
 npx mcphub uninstall filesystem --client cursor,vscode --exit-code

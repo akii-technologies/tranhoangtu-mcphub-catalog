@@ -5,20 +5,30 @@ import pc from "picocolors";
 import { getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
 import { importClientConfigs } from "../core/config-portability.js";
+import { parseExportServerList } from "./export-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
-export function filterImportSnapshot(snapshot: unknown, servers: string[]): unknown {
+export function filterImportSnapshot(
+	snapshot: unknown,
+	servers: string[],
+	excludeServers: string[] = [],
+): unknown {
 	const allowList = servers.map((s) => s.trim()).filter(Boolean);
+	const excludeSet = new Set(
+		excludeServers.map((s) => s.trim().toLowerCase()).filter(Boolean),
+	);
 	if (
-		allowList.length === 0 ||
+		(allowList.length === 0 && excludeSet.size === 0) ||
 		typeof snapshot !== "object" ||
 		snapshot === null ||
 		Array.isArray(snapshot)
 	) {
 		return snapshot;
 	}
-	const allow = new Set(allowList);
+	const allow = allowList.length > 0 ? new Set(allowList) : null;
+	const shouldKeep = (name: string): boolean =>
+		(allow === null || allow.has(name)) && !excludeSet.has(name.toLowerCase());
 	const obj = snapshot as Record<string, unknown>;
 	const clone: Record<string, unknown> = { ...obj };
 
@@ -29,7 +39,7 @@ export function filterImportSnapshot(snapshot: unknown, servers: string[]): unkn
 	) {
 		const filteredMcp: Record<string, unknown> = {};
 		for (const [name, entry] of Object.entries(obj.mcpServers as Record<string, unknown>)) {
-			if (allow.has(name)) {
+			if (shouldKeep(name)) {
 				filteredMcp[name] = entry;
 			}
 		}
@@ -42,7 +52,7 @@ export function filterImportSnapshot(snapshot: unknown, servers: string[]): unkn
 			if (typeof serversObj === "object" && serversObj !== null && !Array.isArray(serversObj)) {
 				const kept: Record<string, unknown> = {};
 				for (const [name, entry] of Object.entries(serversObj as Record<string, unknown>)) {
-					if (allow.has(name)) {
+					if (shouldKeep(name)) {
 						kept[name] = entry;
 					}
 				}
@@ -84,6 +94,10 @@ export const importCommand = defineCommand({
 			type: "string",
 			description: "Comma-separated list of server names to import",
 		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated list of server names to exclude from import",
+		},
 		overwrite: {
 			type: "boolean",
 			description: "Overwrite existing server entries instead of skipping them",
@@ -124,12 +138,9 @@ export const importCommand = defineCommand({
 			);
 		}
 
-		const rawServers = typeof args.server === "string" ? args.server : "";
-		const serverFilter = rawServers
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean);
-		const filteredSnapshot = filterImportSnapshot(snapshot, serverFilter);
+		const serverFilter = parseExportServerList(args.server as string | undefined) ?? [];
+		const excludeFilter = parseExportServerList(args.exclude as string | undefined) ?? [];
+		const filteredSnapshot = filterImportSnapshot(snapshot, serverFilter, excludeFilter);
 
 		let report: ReturnType<typeof importClientConfigs>;
 		try {
