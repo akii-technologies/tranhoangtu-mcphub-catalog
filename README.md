@@ -92,6 +92,7 @@ npx mcphub list --json
 npx mcphub search database --json
 npx mcphub bundle list --json
 npx mcphub bundle list --server postgres --json
+npx mcphub bundle list -q postgres --exclude full-stack --json
 
 # Show bundle contents before installing (or as JSON, .mcp.json snippet, or combined .env template)
 npx mcphub bundle show devops --json

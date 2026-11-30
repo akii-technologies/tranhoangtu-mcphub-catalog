@@ -248,7 +248,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.35.0");
+	assert.equal(APP_VERSION, "0.36.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1653,7 +1653,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.35.0");
+		assert.equal(APP_VERSION, "0.36.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1887,5 +1887,45 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.35.0");
+	assert.equal(APP_VERSION, "0.36.0");
+});
+
+test("filterBundles supports exclude CSV and search query cleanly", () => {
+	const sampleBundles = [
+		{
+			name: "data-science",
+			description: "Data analysis & SQL bundle",
+			category: "analytics",
+			servers: ["filesystem", "postgres", "fetch"],
+		},
+		{
+			name: "devops",
+			description: "Ops & infra bundle",
+			category: "infrastructure",
+			servers: ["docker", "kubectl", "github"],
+		},
+		{
+			name: "full-stack",
+			description: "Web + DB bundle",
+			category: "development",
+			servers: ["postgres", "docker", "github"],
+		},
+	];
+
+	assert.deepEqual(
+		filterBundles(sampleBundles, { exclude: " DevOps , , missing " }).map((b) => b.name),
+		["data-science", "full-stack"],
+	);
+	assert.deepEqual(
+		filterBundles(sampleBundles, { query: "POSTGRES", exclude: "full-stack" }).map((b) => b.name),
+		["data-science"],
+	);
+	assert.deepEqual(
+		filterBundles(sampleBundles, { query: "infra" }).map((b) => b.name),
+		["devops"],
+	);
+	assert.deepEqual(
+		filterBundles(sampleBundles, { category: "analytics", exclude: "data-science" }),
+		[],
+	);
 });

@@ -19,24 +19,36 @@ import {
 	resolveBundleServers,
 } from "../core/registry-loader.js";
 import { formatServerEnvBlock, getSortedServerEnvEntries } from "./info-command.js";
+import { parseCsvFilter } from "./list-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
 /**
- * Filters curated bundles by member server name or bundle category.
+ * Filters curated bundles by member server name, bundle category, excluded bundle names, or keyword query.
  */
 export function filterBundles(
 	bundles: RegistryBundle[],
-	opts: { server?: string; category?: string },
+	opts: { server?: string; category?: string; exclude?: string; query?: string },
 ): RegistryBundle[] {
 	const wantServer = opts.server?.trim().toLowerCase();
 	const wantCategory = opts.category?.trim().toLowerCase();
+	const excluded = new Set(parseCsvFilter(opts.exclude));
+	const wantQuery = opts.query?.trim().toLowerCase();
 	return bundles.filter((b) => {
+		if (excluded.has(b.name.toLowerCase())) {
+			return false;
+		}
 		if (wantServer && !b.servers.some((s) => s.toLowerCase() === wantServer)) {
 			return false;
 		}
 		if (wantCategory && (b.category ?? "").toLowerCase() !== wantCategory) {
 			return false;
+		}
+		if (wantQuery) {
+			const hay = [b.name, b.description, b.category ?? "", ...b.servers];
+			if (!hay.some((field) => field.toLowerCase().includes(wantQuery))) {
+				return false;
+			}
 		}
 		return true;
 	});
@@ -106,6 +118,15 @@ const listCmd = defineCommand({
 			description: "Filter bundles by category",
 			alias: "c",
 		},
+		exclude: {
+			type: "string",
+			description: "Comma-separated bundle names to exclude",
+		},
+		search: {
+			type: "string",
+			description: "Filter bundles by keyword across name, description, category, or servers",
+			alias: "q",
+		},
 		json: {
 			type: "boolean",
 			description: "Output results as JSON",
@@ -116,6 +137,8 @@ const listCmd = defineCommand({
 		const bundles = filterBundles(listAllBundles(), {
 			server: args.server,
 			category: args.category,
+			exclude: args.exclude,
+			query: args.search,
 		});
 		if (args.json) {
 			console.log(
@@ -133,7 +156,7 @@ const listCmd = defineCommand({
 		if (bundles.length === 0) {
 			console.log(
 				pc.dim(
-					args.server || args.category
+					args.server || args.category || args.exclude || args.search
 						? "  No bundles matched the specified filters."
 						: "  No bundles available.",
 				),
