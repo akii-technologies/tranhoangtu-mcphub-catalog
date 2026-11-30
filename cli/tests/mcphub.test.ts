@@ -51,7 +51,12 @@ import {
 	sortServers,
 } from "../src/commands/list-command.js";
 import { shouldFailEmptySearch } from "../src/commands/search-command.js";
-import { hasStatusFailure, inspectClientStatus } from "../src/commands/status-command.js";
+import {
+	formatStatusMarkdown,
+	hasStatusFailure,
+	inspectClientStatus,
+	summarizeClientStatus,
+} from "../src/commands/status-command.js";
 import { hasSyncDrift } from "../src/commands/sync-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
 import {
@@ -266,7 +271,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.44.0");
+	assert.equal(APP_VERSION, "0.45.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1684,7 +1689,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.44.0");
+		assert.equal(APP_VERSION, "0.45.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1918,7 +1923,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.44.0");
+	assert.equal(APP_VERSION, "0.45.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1988,7 +1993,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.44.0");
+	assert.equal(APP_VERSION, "0.45.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2036,7 +2041,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.44.0");
+	assert.equal(APP_VERSION, "0.45.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2100,7 +2105,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.44.0");
+	assert.equal(APP_VERSION, "0.45.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2267,7 +2272,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.44.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.45.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2276,7 +2281,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.44.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.45.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2353,4 +2358,45 @@ test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optiona
 		clients: [],
 	};
 	assert.match(formatDoctorMarkdown(emptyReport), /No supported AI clients detected\./);
+});
+
+test("v0.45.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
+	assert.equal(APP_VERSION, "0.45.0");
+	const entries = [
+		{
+			client: "claude-desktop" as const,
+			displayName: "Claude Desktop",
+			detected: true,
+			servers: ["filesystem", "github"],
+		},
+		{
+			client: "cursor" as const,
+			displayName: "Cursor",
+			detected: false,
+			servers: [],
+		},
+	];
+
+	const summary = summarizeClientStatus(entries);
+	assert.deepEqual(summary, {
+		checkedClients: 2,
+		detectedClients: 1,
+		configuredClients: 1,
+		totalServers: 2,
+	});
+
+	const mdFull = formatStatusMarkdown(entries);
+	assert.match(mdFull, /## mcphub Client Status Report/);
+	assert.match(mdFull, /- \*\*Clients Detected:\*\* `1\/2`/);
+	assert.match(mdFull, /- \*\*Configured Clients:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Configured Servers:\*\* `2`/);
+	assert.match(mdFull, /\| Claude Desktop \| `yes` \| 2 \| `filesystem`, `github` \|/);
+	assert.match(mdFull, /\| Cursor \| `no` \| 0 \| — \|/);
+
+	const mdSummaryOnly = formatStatusMarkdown(entries, { summaryOnly: true });
+	assert.match(mdSummaryOnly, /## mcphub Client Status Report/);
+	assert.ok(!mdSummaryOnly.includes("| Client | Detected |"));
+
+	const mdEmpty = formatStatusMarkdown([]);
+	assert.match(mdEmpty, /No matching AI clients found\./);
 });

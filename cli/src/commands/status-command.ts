@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
@@ -77,6 +79,73 @@ export function inspectClientStatus(
 		.map(({ _hadServers: _, ...rest }) => rest);
 }
 
+export interface StatusSummary {
+	checkedClients: number;
+	detectedClients: number;
+	configuredClients: number;
+	totalServers: number;
+}
+
+/**
+ * Summarizes detected clients, configured clients, and total configured servers.
+ */
+export function summarizeClientStatus(entries: ClientStatusEntry[]): StatusSummary {
+	let detectedClients = 0;
+	let configuredClients = 0;
+	let totalServers = 0;
+	for (const entry of entries) {
+		if (entry.detected) detectedClients += 1;
+		if (entry.servers.length > 0) configuredClients += 1;
+		totalServers += entry.servers.length;
+	}
+	return {
+		checkedClients: entries.length,
+		detectedClients,
+		configuredClients,
+		totalServers,
+	};
+}
+
+/**
+ * Formats inspected client status entries as GitHub-Flavored Markdown.
+ */
+export function formatStatusMarkdown(
+	entries: ClientStatusEntry[],
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeClientStatus(entries);
+	const lines: string[] = [
+		"## mcphub Client Status Report",
+		"",
+		`- **Clients Detected:** \`${summary.detectedClients}/${summary.checkedClients}\``,
+		`- **Configured Clients:** \`${summary.configuredClients}\``,
+		`- **Configured Servers:** \`${summary.totalServers}\``,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return lines.join("\n");
+	}
+
+	if (entries.length === 0) {
+		lines.push("No matching AI clients found.", "");
+		return lines.join("\n");
+	}
+
+	lines.push("| Client | Detected | Servers | Installed Names |");
+	lines.push("|---|---|---:|---|");
+	for (const entry of entries) {
+		const detectedBadge = entry.detected ? "yes" : "no";
+		const names =
+			entry.servers.length > 0 ? entry.servers.map((name) => `\`${name}\``).join(", ") : "—";
+		lines.push(
+			`| ${entry.displayName} | \`${detectedBadge}\` | ${entry.servers.length} | ${names} |`,
+		);
+	}
+	lines.push("");
+	return lines.join("\n");
+}
+
 export const statusCommand = defineCommand({
 	meta: {
 		name: "status",
@@ -111,6 +180,21 @@ export const statusCommand = defineCommand({
 			type: "boolean",
 			description: "Output raw JSON",
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			description: "Write --json, --markdown, or summary output to file",
+			alias: "o",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only summary counts",
+			default: false,
+		},
 		"exit-code": {
 			type: "boolean",
 			description:
@@ -120,12 +204,24 @@ export const statusCommand = defineCommand({
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath = (args.output as string | undefined)?.trim();
+
+		if (asJson && asMarkdown) {
+			logger.error("Options --json and --markdown cannot be used together.");
+			process.exit(1);
+		}
+
 		let targetClients: ClientType[] = [];
 		try {
 			targetClients = parseClientFilter(args.client as string | undefined, validClients);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
-			if (args.json) {
+			if (asJson) {
 				console.log(JSON.stringify({ error: msg, validClients }, null, 2));
 			} else {
 				logger.error(msg);
@@ -145,8 +241,32 @@ export const statusCommand = defineCommand({
 		if (args["exit-code"] && hasStatusFailure(entries, serverArg)) {
 			process.exitCode = 1;
 		}
-		if (args.json) {
-			console.log(JSON.stringify(entries, null, 2));
+		if (asJson || asMarkdown) {
+			const payload = asJson
+				? JSON.stringify(summaryOnly ? summarizeClientStatus(entries) : entries, null, 2)
+				: formatStatusMarkdown(entries, { summaryOnly });
+			if (outputPath) {
+				fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+				fs.writeFileSync(outputPath, `${payload}\n`, "utf-8");
+				logger.success(`Status report written to ${outputPath}`);
+			} else {
+				console.log(payload);
+			}
+			return;
+		}
+
+		if (summaryOnly) {
+			const summary = summarizeClientStatus(entries);
+			const line =
+				`Summary: ${summary.detectedClients}/${summary.checkedClients} clients detected, ` +
+				`${summary.configuredClients} configured, ${summary.totalServers} server(s)`;
+			if (outputPath) {
+				fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+				fs.writeFileSync(outputPath, `${line}\n`, "utf-8");
+				logger.success(`Status report written to ${outputPath}`);
+			} else {
+				console.log(line);
+			}
 			return;
 		}
 
@@ -155,13 +275,24 @@ export const statusCommand = defineCommand({
 			logger.dim("  No matching AI clients found.\n");
 			return;
 		}
+		const textLines: string[] = ["AI Client MCP Status", ""];
 		for (const entry of entries) {
 			const badge = entry.detected ? pc.green("detected") : pc.dim("not found");
 			const count = entry.servers.length;
+			textLines.push(
+				`  ${entry.displayName.padEnd(16)} [${entry.detected ? "detected" : "not found"}]  ${count} server(s)`,
+			);
 			console.log(`  ${pc.cyan(entry.displayName.padEnd(16))} [${badge}]  ${count} server(s)`);
 			if (count > 0) {
-				console.log(`    ${pc.dim(entry.servers.join(", "))}`);
+				const joined = entry.servers.join(", ");
+				textLines.push(`    ${joined}`);
+				console.log(`    ${pc.dim(joined)}`);
 			}
+		}
+		if (outputPath) {
+			fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+			fs.writeFileSync(outputPath, `${textLines.join("\n")}\n`, "utf-8");
+			logger.success(`Status report written to ${outputPath}`);
 		}
 		console.log();
 	},
