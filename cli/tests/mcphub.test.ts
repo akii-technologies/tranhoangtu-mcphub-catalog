@@ -20,6 +20,7 @@ import {
 	parseMinCount,
 	summarizeCategories,
 } from "../src/commands/categories-command.js";
+import { diffCommand, formatDiffMarkdown } from "../src/commands/diff-command.js";
 import {
 	type DoctorReport,
 	filterDoctorReport,
@@ -59,6 +60,7 @@ import {
 } from "../src/commands/status-command.js";
 import { hasSyncDrift } from "../src/commands/sync-command.js";
 import { hasPlannedRemoval, hasRemovedTarget } from "../src/commands/uninstall-command.js";
+import type { ClientDiffReport } from "../src/core/client-differ.js";
 import {
 	applyOnlyChanged,
 	diffClientConfigs,
@@ -271,7 +273,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.45.0");
+	assert.equal(APP_VERSION, "0.46.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1689,7 +1691,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.45.0");
+		assert.equal(APP_VERSION, "0.46.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1923,7 +1925,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.45.0");
+	assert.equal(APP_VERSION, "0.46.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1993,7 +1995,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.45.0");
+	assert.equal(APP_VERSION, "0.46.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2041,7 +2043,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.45.0");
+	assert.equal(APP_VERSION, "0.46.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2105,7 +2107,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.45.0");
+	assert.equal(APP_VERSION, "0.46.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2272,7 +2274,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.45.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.46.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2281,7 +2283,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.45.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.46.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2360,8 +2362,8 @@ test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optiona
 	assert.match(formatDoctorMarkdown(emptyReport), /No supported AI clients detected\./);
 });
 
-test("v0.45.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
-	assert.equal(APP_VERSION, "0.45.0");
+test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
+	assert.equal(APP_VERSION, "0.46.0");
 	const entries = [
 		{
 			client: "claude-desktop" as const,
@@ -2399,4 +2401,98 @@ test("v0.45.0 summarizeClientStatus and formatStatusMarkdown render client statu
 
 	const mdEmpty = formatStatusMarkdown([]);
 	assert.match(mdEmpty, /No matching AI clients found\./);
+});
+
+test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output, and --summary-only", () => {
+	assert.equal(APP_VERSION, "0.46.0");
+	const sample: ClientDiffReport = {
+		left: "cursor",
+		leftDisplayName: "Cursor",
+		right: "vscode",
+		rightDisplayName: "VS Code",
+		onlyLeft: ["alpha|edge"],
+		onlyRight: ["beta"],
+		changed: [{ name: "drifted", fields: ["args", "env"] }],
+		identical: ["shared"],
+	};
+
+	const mdFull = formatDiffMarkdown(sample);
+	assert.match(mdFull, /## mcphub Client Diff Report/);
+	assert.match(mdFull, /- \*\*Comparison:\*\* `Cursor` \(`cursor`\) vs `VS Code` \(`vscode`\)/);
+	assert.match(mdFull, /- \*\*Servers Compared:\*\* `4`/);
+	assert.match(mdFull, /- \*\*Identical:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Only in cursor:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Only in vscode:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Changed:\*\* `1`/);
+	assert.match(mdFull, /- \*\*Drift Detected:\*\* `yes`/);
+	assert.match(mdFull, /\| `alpha\\|edge` \| only-left \| Only in `cursor` \|/);
+	assert.match(mdFull, /\| `beta` \| only-right \| Only in `vscode` \|/);
+	assert.match(mdFull, /\| `drifted` \| changed \| Differing fields: `args`, `env` \|/);
+	assert.match(mdFull, /\| `shared` \| identical \| In sync \|/);
+
+	const mdSummaryOnly = formatDiffMarkdown(sample, { summaryOnly: true });
+	assert.match(mdSummaryOnly, /## mcphub Client Diff Report/);
+	assert.ok(!mdSummaryOnly.includes("| Server | Status | Details |"));
+
+	const inSync: ClientDiffReport = {
+		left: "cursor",
+		leftDisplayName: "Cursor",
+		right: "vscode",
+		rightDisplayName: "VS Code",
+		onlyLeft: [],
+		onlyRight: [],
+		changed: [],
+		identical: ["shared"],
+	};
+	assert.match(
+		formatDiffMarkdown(inSync),
+		/Both clients are in sync across all compared servers\./,
+	);
+	assert.match(formatDiffMarkdown({ ...inSync, identical: [] }), /No configured MCP servers/);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-diff-md-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevLocalAppData = process.env.LOCALAPPDATA;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = tmpHome;
+	process.env.LOCALAPPDATA = tmpHome;
+	try {
+		const cursor = getClientByType("cursor");
+		const vscode = getClientByType("vscode");
+		cursor.addServer("same", { command: "npx", args: ["-y", "pkg"] });
+		vscode.addServer("same", { command: "npx", args: ["-y", "pkg"] });
+		cursor.addServer("extra", { command: "uvx", args: ["extra"] });
+
+		const outFile = path.join(tmpHome, "reports", "diff.md");
+		diffCommand.run?.({
+			args: {
+				left: "cursor",
+				right: "vscode",
+				markdown: true,
+				output: outFile,
+				"summary-only": false,
+				"only-changed": false,
+				"exit-code": false,
+				json: false,
+			},
+			rawArgs: [],
+			cmd: diffCommand,
+		} as never);
+		const written = fs.readFileSync(outFile, "utf-8");
+		assert.match(written, /## mcphub Client Diff Report/);
+		assert.match(written, /\| `extra` \| only-left \| Only in `cursor` \|/);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
+		else process.env.LOCALAPPDATA = prevLocalAppData;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
 });

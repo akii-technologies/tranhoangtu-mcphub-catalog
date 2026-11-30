@@ -75,9 +75,10 @@ npx mcphub audit --only-findings --severity medium --fail-on high --exclude memo
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
 npx mcphub bundle export web-developer --include github,fetch -o mcp-servers.json
 
-# Diff configured MCP servers between any two AI clients (filter by --server, --exclude, or hide identical with --only-changed)
+# Diff configured MCP servers between any two AI clients (filter by --server, --exclude, --only-changed, or export --markdown)
 npx mcphub diff --left cursor --right vscode --server github,postgres --only-changed
-npx mcphub diff --left cursor --right vscode --exclude memory --json --exit-code
+npx mcphub diff --left cursor --right vscode --markdown -o diff-report.md
+npx mcphub diff --left cursor --right vscode --exclude memory --summary-only --json --exit-code
 
 # Sync configured MCP servers from one client to all other detected clients (or --to <client>)
 npx mcphub sync --from cursor --dry-run --exit-code
