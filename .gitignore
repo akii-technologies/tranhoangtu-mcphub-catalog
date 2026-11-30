@@ -10,4 +10,5 @@ coverage/
 Thumbs.db
 registry/index.json
 registry/discovered/
+website/index.json
 plans/

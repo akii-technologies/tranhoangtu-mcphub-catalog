@@ -1,6 +1,6 @@
 /**
  * app.js — mcphub website client
- * Loads index.json, renders server cards, handles search and category filters.
+ * Loads index.json, renders server/bundle cards, search/category filters, and 1-click JSON config copy.
  */
 
 /** @type {{ servers: Record<string, any>, bundles: Record<string, any>, stats: any } | null} */
@@ -22,8 +22,8 @@ async function init() {
   renderFilters();
   renderBundles();
   renderServers();
+  bindCopyDelegation();
 
-  // Search handler (debounced)
   let timer;
   document.getElementById("search").addEventListener("input", (e) => {
     clearTimeout(timer);
@@ -44,9 +44,7 @@ function renderStats() {
 function renderFilters() {
   if (!registry?.stats?.categories) return;
   const el = document.getElementById("filters");
-  const allChip = createFilterChip("all", true);
-  el.appendChild(allChip);
-
+  el.appendChild(createFilterChip("all", true));
   for (const cat of registry.stats.categories) {
     el.appendChild(createFilterChip(cat, false));
   }
@@ -76,14 +74,14 @@ function renderBundles() {
 
   el.innerHTML = bundles
     .map(
-      (b) =>
-        `<div class="bundle-card">
+      (b) => `<div class="bundle-card">
       <div class="name">${esc(b.name)}</div>
       <div class="desc">${esc(b.description)}</div>
       <div class="server-list">${b.servers.map((s) => esc(s)).join(", ")}</div>
       <div class="install-cmd">
-        <code>npx mcphub bundle install ${esc(b.name)}</code>
-        <button class="copy-btn" onclick="copy('npx mcphub bundle install ${esc(b.name)}')">Copy</button>
+        <code>npx github:tranhoangtu-it/mcphub bundle install ${esc(b.name)}</code>
+        <button class="copy-btn" type="button" data-copy-bundle-cli="${esc(b.name)}">Copy CLI</button>
+        <button class="copy-btn" type="button" data-copy-bundle-json="${esc(b.name)}">Copy JSON</button>
       </div>
     </div>`,
     )
@@ -95,12 +93,10 @@ function renderServers(query = "") {
   const el = document.getElementById("servers");
   let servers = Object.values(registry.servers);
 
-  // Filter by category
   if (activeCategory) {
     servers = servers.filter((s) => s.category === activeCategory);
   }
 
-  // Filter by search query
   if (query) {
     const q = query.toLowerCase();
     servers = servers.filter(
@@ -112,7 +108,6 @@ function renderServers(query = "") {
     );
   }
 
-  // Sort: verified first, then alphabetical
   servers.sort((a, b) => {
     if (a.verified !== b.verified) return a.verified ? -1 : 1;
     return a.name.localeCompare(b.name);
@@ -131,7 +126,7 @@ function renderServerCard(s) {
   const tags = (s.tags || [])
     .map((t) => `<span class="tag">${esc(t)}</span>`)
     .join("");
-  const installCmd = `npx mcphub install ${s.name}`;
+  const installCmd = `npx github:tranhoangtu-it/mcphub install ${s.name}`;
 
   return `<div class="server-card">
     <div><span class="name">${esc(s.name)}</span>${verified}</div>
@@ -142,18 +137,46 @@ function renderServerCard(s) {
     </div>
     <div class="install-cmd">
       <code>${esc(installCmd)}</code>
-      <button class="copy-btn" onclick="copy('${esc(installCmd)}')">Copy</button>
+      <button class="copy-btn" type="button" data-copy-server-cli="${esc(s.name)}">Copy CLI</button>
+      <button class="copy-btn" type="button" data-copy-server-json="${esc(s.name)}">Copy JSON</button>
     </div>
   </div>`;
 }
 
-function copy(text) {
-  navigator.clipboard.writeText(text).then(() => {
-    // Brief visual feedback
-    const btn = event.target;
+function bindCopyDelegation() {
+  document.addEventListener("click", async (e) => {
+    const btn = e.target instanceof Element ? e.target.closest("button.copy-btn") : null;
+    if (!btn || !registry) return;
+
+    let payload = null;
+    const srvCli = btn.getAttribute("data-copy-server-cli");
+    const srvJson = btn.getAttribute("data-copy-server-json");
+    const bdlCli = btn.getAttribute("data-copy-bundle-cli");
+    const bdlJson = btn.getAttribute("data-copy-bundle-json");
+
+    if (srvCli) {
+      payload = `npx github:tranhoangtu-it/mcphub install ${srvCli}`;
+    } else if (srvJson && registry.servers[srvJson]) {
+      payload = JSON.stringify({ mcpServers: { [srvJson]: registry.servers[srvJson].config } }, null, 2);
+    } else if (bdlCli) {
+      payload = `npx github:tranhoangtu-it/mcphub bundle install ${bdlCli}`;
+    } else if (bdlJson && registry.bundles[bdlJson]) {
+      const mcpServers = {};
+      for (const name of registry.bundles[bdlJson].servers || []) {
+        if (registry.servers[name]?.config) {
+          mcpServers[name] = registry.servers[name].config;
+        }
+      }
+      payload = JSON.stringify({ mcpServers }, null, 2);
+    }
+
+    if (!payload) return;
+    await navigator.clipboard.writeText(payload);
     const orig = btn.textContent;
     btn.textContent = "Copied!";
-    setTimeout(() => (btn.textContent = orig), 1000);
+    setTimeout(() => {
+      btn.textContent = orig;
+    }, 1000);
   });
 }
 

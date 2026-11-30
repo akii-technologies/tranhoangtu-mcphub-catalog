@@ -43,6 +43,28 @@ header {
   text-align: center;
 }
 
+.header-top {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.cta-row { display: inline-flex; gap: 0.4rem; }
+.cta-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.cta-btn:hover { border-color: var(--accent); color: var(--accent); }
+.cta-btn.star-btn { background: #eab308; border-color: #eab308; color: #111; }
 h1 { font-size: 2rem; letter-spacing: -0.02em; }
 .tagline { color: var(--text-dim); margin: 0.25rem 0 1rem; }
 
@@ -197,6 +219,34 @@ h1 { font-size: 2rem; letter-spacing: -0.02em; }
   color: var(--text-dim);
   margin-top: 0.3rem;
 }
+.bundle-card .install-cmd {
+  margin-top: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.bundle-card .install-cmd code {
+  flex: 1;
+  background: var(--tag-bg);
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy-btn {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-card);
+  cursor: pointer;
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 /* Footer */
 footer {

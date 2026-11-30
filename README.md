@@ -1,6 +1,8 @@
 # mcphub
 
-![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) [![GitHub stars](https://img.shields.io/github/stars/tranhoangtu-it/mcphub)](https://github.com/tranhoangtu-it/mcphub)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) [![GitHub stars](https://img.shields.io/github/stars/tranhoangtu-it/mcphub)](https://github.com/tranhoangtu-it/mcphub) [![Live Directory](https://img.shields.io/badge/Live_Directory-Browse_%26_Copy_JSON-10B981?style=flat&logo=googlechrome&logoColor=white)](https://tranhoangtu-it.github.io/mcphub/)
+
+**[Browse the Live Interactive MCP Server Directory](https://tranhoangtu-it.github.io/mcphub/)** — search 43+ servers & 5 bundles and copy ready-to-paste `mcpServers` JSON configs for Claude, Cursor, VS Code, Windsurf, and Zed in one click.
 
 One CLI to browse, search, and install curated MCP (Model Context Protocol) servers into every AI client you use.
 
