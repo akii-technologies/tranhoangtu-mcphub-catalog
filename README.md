@@ -58,6 +58,7 @@ npx mcphub status --detected --non-empty --client cursor,vscode --server github,
 
 # Check installed AI client configs for missing binaries, bad URLs, placeholder/plaintext env vars
 npx mcphub doctor --fix-hints --detected --unhealthy --json
+npx mcphub doctor --only-errors --detected --json
 npx mcphub doctor --client cursor,vscode --transport remote --exclude memory --fail-on error
 npx mcphub doctor --server postgres --fail-on error
 

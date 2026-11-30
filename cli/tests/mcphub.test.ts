@@ -250,7 +250,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.39.0");
+	assert.equal(APP_VERSION, "0.40.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1668,7 +1668,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.39.0");
+		assert.equal(APP_VERSION, "0.40.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1902,7 +1902,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.39.0");
+	assert.equal(APP_VERSION, "0.40.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1972,7 +1972,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.39.0");
+	assert.equal(APP_VERSION, "0.40.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2017,4 +2017,60 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 		filterServers(searchServers("database"), { sort: "verified", order: "asc", limit: 2 }).length,
 		2,
 	);
+});
+
+test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
+	assert.equal(APP_VERSION, "0.40.0");
+	const sample = {
+		checkedClients: 2,
+		detectedClients: 2,
+		totalServers: 3,
+		healthy: 1,
+		warnings: 1,
+		errors: 1,
+		clients: [
+			{
+				client: "cursor" as const,
+				displayName: "Cursor",
+				detected: true,
+				servers: [
+					{
+						name: "ok-srv",
+						transport: "stdio" as const,
+						status: "healthy" as const,
+						issues: [],
+						fixes: [],
+					},
+					{
+						name: "warn-srv",
+						transport: "stdio" as const,
+						status: "warning" as const,
+						issues: ["placeholder"],
+						fixes: ["fix"],
+					},
+				],
+			},
+			{
+				client: "vscode" as const,
+				displayName: "VS Code",
+				detected: true,
+				servers: [
+					{
+						name: "err-srv",
+						transport: "remote" as const,
+						status: "error" as const,
+						issues: ["bad url"],
+						fixes: ["use https"],
+					},
+				],
+			},
+		],
+	};
+	const errorsOnly = filterDoctorReport(sample, { onlyErrors: true });
+	assert.equal(errorsOnly.totalServers, 1);
+	assert.equal(errorsOnly.errors, 1);
+	assert.equal(errorsOnly.warnings, 0);
+	assert.equal(errorsOnly.healthy, 0);
+	assert.equal(errorsOnly.clients.length, 1);
+	assert.equal(errorsOnly.clients[0]?.servers[0]?.name, "err-srv");
 });

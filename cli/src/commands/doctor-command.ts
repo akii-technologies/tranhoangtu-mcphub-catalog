@@ -211,6 +211,7 @@ export function filterDoctorReport(
 	opts: {
 		detectedOnly?: boolean;
 		unhealthyOnly?: boolean;
+		onlyErrors?: boolean;
 		transport?: DoctorTransportFilter;
 		excludeServers?: string[];
 	} = {},
@@ -232,7 +233,15 @@ export function filterDoctorReport(
 		if (opts.unhealthyOnly) {
 			servers = servers.filter((s) => s.status !== "healthy");
 		}
-		if ((opts.unhealthyOnly || opts.transport || excludeSet) && servers.length === 0) continue;
+		if (opts.onlyErrors) {
+			servers = servers.filter((s) => s.status === "error");
+		}
+		if (
+			(opts.unhealthyOnly || opts.onlyErrors || opts.transport || excludeSet) &&
+			servers.length === 0
+		) {
+			continue;
+		}
 		clients.push({ ...client, servers });
 	}
 
@@ -328,6 +337,11 @@ export const doctorCommand = defineCommand({
 			description: "Only show servers with warnings or errors",
 			default: false,
 		},
+		"only-errors": {
+			type: "boolean",
+			description: "Only show servers with error diagnostics",
+			default: false,
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON report",
@@ -364,6 +378,7 @@ export const doctorCommand = defineCommand({
 		const report = filterDoctorReport(rawReport, {
 			detectedOnly: Boolean(args.detected),
 			unhealthyOnly: Boolean(args.unhealthy),
+			onlyErrors: Boolean(args["only-errors"] ?? (args as Record<string, unknown>).onlyErrors),
 			transport,
 			excludeServers,
 		});
