@@ -3,6 +3,7 @@ import pc from "picocolors";
 import type { RegistryServer } from "../clients/types.js";
 import { listAllServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
+import { type CategoryOrder, parseCategoryOrder } from "./categories-command.js";
 
 export type ServerSortField = "name" | "category" | "verified";
 
@@ -15,6 +16,7 @@ export interface ListFilterOptions {
 	noEnv?: boolean;
 	limit?: number;
 	sort?: ServerSortField;
+	order?: CategoryOrder;
 }
 
 /**
@@ -32,19 +34,44 @@ export function parseServerSort(raw?: string): ServerSortField | undefined {
 /**
  * Returns a sorted copy of registry servers without mutating the caller's array.
  */
-export function sortServers(servers: RegistryServer[], sortBy?: ServerSortField): RegistryServer[] {
-	if (!sortBy) return servers;
+export function sortServers(
+	servers: RegistryServer[],
+	sortBy?: ServerSortField,
+	order?: CategoryOrder,
+): RegistryServer[] {
+	if (!sortBy && !order) return servers;
+	const effectiveSort = sortBy ?? "name";
+	const asc = order ? order === "asc" : effectiveSort !== "verified";
 	return [...servers].sort((a, b) => {
-		if (sortBy === "verified") {
-			if (a.verified !== b.verified) return a.verified ? -1 : 1;
+		if (effectiveSort === "verified") {
+			if (a.verified !== b.verified) {
+				const verCmp = a.verified ? 1 : -1;
+				return asc ? verCmp : -verCmp;
+			}
 			return a.name.localeCompare(b.name);
 		}
-		if (sortBy === "category") {
+		if (effectiveSort === "category") {
 			const catCmp = a.category.localeCompare(b.category);
-			return catCmp !== 0 ? catCmp : a.name.localeCompare(b.name);
+			return catCmp !== 0 ? (asc ? catCmp : -catCmp) : a.name.localeCompare(b.name);
 		}
-		return a.name.localeCompare(b.name);
+		const nameCmp = a.name.localeCompare(b.name);
+		return asc ? nameCmp : -nameCmp;
 	});
+}
+
+/**
+ * Parses shared `--limit`, `--sort`, and `--order` options for `list` and `search`.
+ */
+export function parseListQueryArgs(args: {
+	limit?: string;
+	sort?: string;
+	order?: string;
+}): { limit?: number; sort?: ServerSortField; order?: CategoryOrder } {
+	return {
+		limit: parsePositiveLimit(args.limit),
+		sort: parseServerSort(args.sort),
+		order: parseCategoryOrder(args.order),
+	};
 }
 
 /**
@@ -110,7 +137,7 @@ export function filterServers(
 		return true;
 	});
 
-	const sorted = opts.sort ? sortServers(matched, opts.sort) : matched;
+	const sorted = opts.sort || opts.order ? sortServers(matched, opts.sort, opts.order) : matched;
 
 	if (opts.limit !== undefined && opts.limit > 0) {
 		return sorted.slice(0, opts.limit);
@@ -162,6 +189,10 @@ export const listCommand = defineCommand({
 			type: "string",
 			description: "Sort results by field (name|category|verified)",
 		},
+		order: {
+			type: "string",
+			description: "Sort direction (asc|desc)",
+		},
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
@@ -169,11 +200,13 @@ export const listCommand = defineCommand({
 	},
 	run({ args }) {
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
-		let limit: number | undefined;
-		let sortBy: ServerSortField | undefined;
+		let queryOpts: { limit?: number; sort?: ServerSortField; order?: CategoryOrder };
 		try {
-			limit = parsePositiveLimit(args.limit);
-			sortBy = parseServerSort(args.sort);
+			queryOpts = parseListQueryArgs({
+				limit: args.limit,
+				sort: args.sort,
+				order: args.order as string | undefined,
+			});
 		} catch (err) {
 			const message = (err as Error).message;
 			if (args.json) {
@@ -194,8 +227,9 @@ export const listCommand = defineCommand({
 			exclude: args.exclude,
 			verified: Boolean(args.verified),
 			noEnv,
-			limit,
-			sort: sortBy,
+			limit: queryOpts.limit,
+			sort: queryOpts.sort,
+			order: queryOpts.order,
 		});
 
 		if (args.json) {
@@ -212,9 +246,11 @@ export const listCommand = defineCommand({
 			return;
 		}
 
-		if (sortBy) {
+		if (queryOpts.sort || queryOpts.order) {
+			const sortLabel = queryOpts.sort ?? "name";
+			const orderLabel = queryOpts.order ? ` (${queryOpts.order})` : "";
 			logger.bold(
-				`\n${pc.bold("Available MCP Servers")} (${filtered.length} total, sorted by ${sortBy})\n`,
+				`\n${pc.bold("Available MCP Servers")} (${filtered.length} total, sorted by ${sortLabel}${orderLabel})\n`,
 			);
 			for (const s of filtered) {
 				const verified = s.verified ? pc.green(" ✔") : "  ";

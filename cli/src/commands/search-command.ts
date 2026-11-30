@@ -2,12 +2,12 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { searchServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
+import type { CategoryOrder } from "./categories-command.js";
 import {
 	type ServerSortField,
 	filterServers,
 	isNoEnvFlag,
-	parsePositiveLimit,
-	parseServerSort,
+	parseListQueryArgs,
 } from "./list-command.js";
 
 /**
@@ -66,6 +66,10 @@ export const searchCommand = defineCommand({
 			type: "string",
 			description: "Sort results by field (name|category|verified)",
 		},
+		order: {
+			type: "string",
+			description: "Sort direction (asc|desc)",
+		},
 		"exit-code": {
 			type: "boolean",
 			description: "Exit with code 1 when no matching servers are found",
@@ -79,11 +83,13 @@ export const searchCommand = defineCommand({
 	run({ args }) {
 		const query = args.query as string;
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
-		let limit: number | undefined;
-		let sortBy: ServerSortField | undefined;
+		let queryOpts: { limit?: number; sort?: ServerSortField; order?: CategoryOrder };
 		try {
-			limit = parsePositiveLimit(args.limit);
-			sortBy = parseServerSort(args.sort);
+			queryOpts = parseListQueryArgs({
+				limit: args.limit,
+				sort: args.sort,
+				order: args.order as string | undefined,
+			});
 		} catch (err) {
 			const message = (err as Error).message;
 			if (args.json) {
@@ -102,8 +108,9 @@ export const searchCommand = defineCommand({
 			exclude: args.exclude,
 			verified: Boolean(args.verified),
 			noEnv,
-			limit,
-			sort: sortBy,
+			limit: queryOpts.limit,
+			sort: queryOpts.sort,
+			order: queryOpts.order,
 		});
 
 		if (args.json) {

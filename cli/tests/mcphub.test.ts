@@ -250,7 +250,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.38.0");
+	assert.equal(APP_VERSION, "0.39.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1668,7 +1668,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.38.0");
+		assert.equal(APP_VERSION, "0.39.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1902,7 +1902,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.38.0");
+	assert.equal(APP_VERSION, "0.39.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1968,5 +1968,53 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 	assert.deepEqual(
 		filterBundles(variedBundles, { order: "desc", limit: 2 }).map((b) => b.name),
 		["gamma-2", "beta-1"],
+	);
+});
+
+test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
+	assert.equal(APP_VERSION, "0.39.0");
+	const orderedSample = filterServers(
+		[
+			{
+				name: "alpha",
+				displayName: "Alpha",
+				description: "Alpha",
+				category: "ai",
+				verified: true,
+				source: "npm",
+				config: { command: "npx", args: ["-y", "a"] },
+			},
+			{
+				name: "beta",
+				displayName: "Beta",
+				description: "Beta",
+				category: "web",
+				verified: false,
+				source: "npm",
+				config: { command: "npx", args: ["-y", "b"] },
+			},
+			{
+				name: "gamma",
+				displayName: "Gamma",
+				description: "Gamma",
+				category: "database",
+				verified: false,
+				source: "npm",
+				config: { command: "npx", args: ["-y", "g"] },
+			},
+		],
+		{ sort: "name", order: "desc", limit: 2 },
+	);
+	assert.deepEqual(
+		orderedSample.map((s) => s.name),
+		["gamma", "beta"],
+	);
+	assert.deepEqual(
+		sortServers(orderedSample, "category", "asc").map((s) => s.name),
+		["gamma", "beta"],
+	);
+	assert.deepEqual(
+		filterServers(searchServers("database"), { sort: "verified", order: "asc", limit: 2 }).length,
+		2,
 	);
 });
