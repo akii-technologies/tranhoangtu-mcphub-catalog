@@ -246,7 +246,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.26.0");
+	assert.equal(APP_VERSION, "0.27.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1518,6 +1518,62 @@ test("doctor supports multi-client runDoctor and parseDoctorTransport filtering"
 		assert.equal(stdioOnly.checkedClients, 1);
 		assert.equal(stdioOnly.clients[0]?.client, "gemini-cli");
 		assert.equal(stdioOnly.totalServers, 1);
+	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("inspectClientStatus supports multi-client arrays, comma-separated --server, and onlyConfigured", () => {
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-status-multi-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = path.join(tmpHome, "AppData");
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+
+	try {
+		const gemini = getClientByType("gemini-cli");
+		const opencode = getClientByType("opencode");
+		const cont = getClientByType("continue");
+		gemini.addServer("github", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-github"],
+		});
+		gemini.addServer("fetch", { command: "uvx", args: ["mcp-server-fetch"] });
+		opencode.addServer("postgres", {
+			command: "npx",
+			args: ["-y", "@modelcontextprotocol/server-postgres"],
+		});
+		// continue config file exists with 0 servers
+		cont.addServer("temp", { command: "node", args: ["temp.js"] });
+		cont.removeServer("temp");
+
+		const nonEmpty = inspectClientStatus(["gemini-cli", "opencode", "continue"], {
+			onlyConfigured: true,
+		});
+		assert.deepEqual(
+			nonEmpty.map((e) => e.client),
+			["gemini-cli", "opencode"],
+		);
+
+		const multiServer = inspectClientStatus(["gemini-cli", "opencode"], {
+			server: "github,postgres",
+		});
+		assert.deepEqual(multiServer[0]?.servers, ["github"]);
+		assert.deepEqual(multiServer[1]?.servers, ["postgres"]);
+		assert.equal(hasStatusFailure(multiServer, "github,postgres"), false);
+		assert.equal(hasStatusFailure([], "github,postgres"), true);
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;

@@ -52,7 +52,7 @@ npx mcphub info postgres --mcp-config
 npx mcphub info postgres --env-template
 
 # Inspect installed AI clients and configured servers (add --exit-code for CI health checks)
-npx mcphub status --detected --server github --json --exit-code
+npx mcphub status --detected --non-empty --client cursor,vscode --server github,postgres --json --exit-code
 
 # Check installed AI client configs for missing binaries, bad URLs, placeholder/plaintext env vars
 npx mcphub doctor --fix-hints --detected --unhealthy --json

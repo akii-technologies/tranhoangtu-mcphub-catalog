@@ -2,7 +2,9 @@ import { defineCommand } from "citty";
 import pc from "picocolors";
 import { getClientByType, getValidClientTypes } from "../clients/client-detector.js";
 import type { ClientType } from "../clients/types.js";
+import { parseServerFilter } from "../core/client-differ.js";
 import { logger } from "../utils/logger.js";
+import { parseClientFilter } from "./install-command.js";
 
 export interface ClientStatusEntry {
 	client: ClientType;
@@ -13,11 +15,12 @@ export interface ClientStatusEntry {
 
 export interface InspectClientStatusOptions {
 	onlyDetected?: boolean;
+	onlyConfigured?: boolean;
 	server?: string;
 }
 
 export function hasStatusFailure(entries: ClientStatusEntry[], requireServer?: string): boolean {
-	if (requireServer?.trim()) {
+	if (parseServerFilter(requireServer)) {
 		return entries.length === 0;
 	}
 	return !entries.some((entry) => entry.detected);
@@ -27,16 +30,24 @@ export function hasStatusFailure(entries: ClientStatusEntry[], requireServer?: s
  * Inspects installed AI clients and returns configured MCP server names per client.
  */
 export function inspectClientStatus(
-	targetClient?: ClientType,
+	targetClient?: ClientType | ClientType[],
 	options: InspectClientStatusOptions = {},
 ): ClientStatusEntry[] {
-	const types = targetClient ? [targetClient] : getValidClientTypes();
-	const serverFilter = options.server?.trim();
+	const types = Array.isArray(targetClient)
+		? targetClient.length > 0
+			? targetClient
+			: getValidClientTypes()
+		: targetClient
+			? [targetClient]
+			: getValidClientTypes();
+	const serverFilters = parseServerFilter(options.server);
 	const entries = types.map((clientType) => {
 		const handler = getClientByType(clientType);
 		const detected = handler.isInstalled();
 		const allServers = detected ? Object.keys(handler.listServers()).sort() : [];
-		const servers = serverFilter ? allServers.filter((name) => name === serverFilter) : allServers;
+		const servers = serverFilters
+			? allServers.filter((name) => serverFilters.includes(name))
+			: allServers;
 		return {
 			client: handler.type,
 			displayName: handler.displayName,
@@ -47,7 +58,8 @@ export function inspectClientStatus(
 
 	return entries.filter((entry) => {
 		if (options.onlyDetected && !entry.detected) return false;
-		if (serverFilter && entry.servers.length === 0) return false;
+		if (options.onlyConfigured && entry.servers.length === 0) return false;
+		if (serverFilters && entry.servers.length === 0) return false;
 		return true;
 	});
 }
@@ -60,17 +72,22 @@ export const statusCommand = defineCommand({
 	args: {
 		client: {
 			type: "string",
-			description: `Inspect a specific client (${getValidClientTypes().join(", ")})`,
+			description: `Comma-separated client(s) to inspect (${getValidClientTypes().join(", ")})`,
 			alias: "c",
 		},
 		server: {
 			type: "string",
-			description: "Only show clients that have this server configured",
+			description: "Comma-separated server name(s) required on matching clients",
 			alias: "s",
 		},
 		detected: {
 			type: "boolean",
 			description: "Only show detected AI clients",
+			default: false,
+		},
+		"non-empty": {
+			type: "boolean",
+			description: "Only show clients with at least one matching configured server",
 			default: false,
 		},
 		json: {
@@ -86,24 +103,24 @@ export const statusCommand = defineCommand({
 	},
 	run({ args }) {
 		const validClients = getValidClientTypes();
-		const targetClient = args.client as ClientType | undefined;
-
-		if (targetClient && !validClients.includes(targetClient)) {
+		let targetClients: ClientType[] = [];
+		try {
+			targetClients = parseClientFilter(args.client as string | undefined, validClients);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
 			if (args.json) {
-				console.log(
-					JSON.stringify({ error: `Unknown client: ${targetClient}`, validClients }, null, 2),
-				);
+				console.log(JSON.stringify({ error: msg, validClients }, null, 2));
 			} else {
-				logger.error(
-					`Unknown client: ${pc.bold(targetClient)}. Valid options: ${validClients.join(", ")}`,
-				);
+				logger.error(msg);
 			}
 			process.exit(1);
 		}
 
 		const serverArg = typeof args.server === "string" ? args.server : undefined;
-		const entries = inspectClientStatus(targetClient, {
+		const onlyConfigured = Boolean(args["non-empty"] ?? (args as Record<string, unknown>).nonEmpty);
+		const entries = inspectClientStatus(targetClients.length > 0 ? targetClients : undefined, {
 			onlyDetected: Boolean(args.detected),
+			onlyConfigured,
 			server: serverArg,
 		});
 		if (args["exit-code"] && hasStatusFailure(entries, serverArg)) {
