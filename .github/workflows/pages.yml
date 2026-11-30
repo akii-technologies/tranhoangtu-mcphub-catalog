@@ -3,6 +3,7 @@ name: Deploy Hub to GitHub Pages
 on:
   push:
     branches: [main]
+    paths: ['website/**', 'registry/**', 'scripts/build-index.ts', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -30,8 +31,10 @@ jobs:
       - run: npm run build:index
       - run: cp registry/index.json website/index.json
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
         with:
           path: website
+      - name: Wait for artifact index consistency
+        run: sleep 5
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
