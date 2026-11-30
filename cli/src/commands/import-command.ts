@@ -9,15 +9,17 @@ import { parseExportServerList } from "./export-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
+export function hasImportedChanges(report: { totalImported: number }): boolean {
+	return report.totalImported > 0;
+}
+
 export function filterImportSnapshot(
 	snapshot: unknown,
 	servers: string[],
 	excludeServers: string[] = [],
 ): unknown {
 	const allowList = servers.map((s) => s.trim()).filter(Boolean);
-	const excludeSet = new Set(
-		excludeServers.map((s) => s.trim().toLowerCase()).filter(Boolean),
-	);
+	const excludeSet = new Set(excludeServers.map((s) => s.trim().toLowerCase()).filter(Boolean));
 	if (
 		(allowList.length === 0 && excludeSet.size === 0) ||
 		typeof snapshot !== "object" ||
@@ -113,11 +115,17 @@ export const importCommand = defineCommand({
 			description: "Output import report as JSON",
 			default: false,
 		},
+		"exit-code": {
+			type: "boolean",
+			description: "Exit with code 1 when servers would be or were imported",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const client = args.client as ClientType | undefined;
 		const asJson = Boolean(args.json);
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
+		const useExitCode = Boolean(args["exit-code"] ?? (args as Record<string, unknown>).exitCode);
 
 		if (client && !VALID_CLIENTS.includes(client)) {
 			failImport(`Unknown client "${client}". Valid options: ${VALID_CLIENTS.join(", ")}`, asJson);
@@ -153,6 +161,9 @@ export const importCommand = defineCommand({
 			failImport(err instanceof Error ? err.message : String(err), asJson);
 		}
 
+		if (useExitCode && hasImportedChanges(report)) {
+			process.exitCode = 1;
+		}
 		if (asJson) {
 			console.log(JSON.stringify(report, null, 2));
 			return;

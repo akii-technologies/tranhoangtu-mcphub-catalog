@@ -27,7 +27,11 @@ import {
 	validateFailOn,
 } from "../src/commands/doctor-command.js";
 import { isEmptyExport, parseExportServerList } from "../src/commands/export-command.js";
-import { filterImportSnapshot } from "../src/commands/import-command.js";
+import {
+	filterImportSnapshot,
+	hasImportedChanges,
+	importCommand,
+} from "../src/commands/import-command.js";
 import { buildEnvTemplate, buildMcpServerSnippet } from "../src/commands/info-command.js";
 import {
 	applyServerEnv,
@@ -250,7 +254,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.40.0");
+	assert.equal(APP_VERSION, "0.41.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1668,7 +1672,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.40.0");
+		assert.equal(APP_VERSION, "0.41.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1902,7 +1906,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.40.0");
+	assert.equal(APP_VERSION, "0.41.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -1972,7 +1976,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.40.0");
+	assert.equal(APP_VERSION, "0.41.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2020,7 +2024,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.40.0");
+	assert.equal(APP_VERSION, "0.41.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2073,4 +2077,12 @@ test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanl
 	assert.equal(errorsOnly.healthy, 0);
 	assert.equal(errorsOnly.clients.length, 1);
 	assert.equal(errorsOnly.clients[0]?.servers[0]?.name, "err-srv");
+});
+
+test("hasImportedChanges and importCommand --exit-code detect import drift cleanly", () => {
+	assert.equal(hasImportedChanges({ totalImported: 0 }), false);
+	assert.equal(hasImportedChanges({ totalImported: 1 }), true);
+	assert.equal(hasImportedChanges({ totalImported: 3 }), true);
+	assert.equal(importCommand.args["exit-code"]?.type, "boolean");
+	assert.equal(importCommand.args["exit-code"]?.default, false);
 });
