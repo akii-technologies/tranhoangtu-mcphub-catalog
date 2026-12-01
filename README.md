@@ -36,6 +36,8 @@ npx mcphub bundle install web-developer --dry-run
 
 # Remove a server (or preview removal first)
 npx mcphub uninstall filesystem --dry-run --json
+npx mcphub uninstall filesystem --dry-run --markdown -o uninstall-plan.md
+npx mcphub uninstall filesystem --dry-run --summary-only --json
 
 # Search servers (with optional category, tag, source, or verified filter)
 npx mcphub search database
