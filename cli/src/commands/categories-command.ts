@@ -3,7 +3,13 @@ import pc from "picocolors";
 import type { RegistryServer } from "../clients/types.js";
 import { listAllServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
-import { isNoEnvFlag, parseCsvFilter, parsePositiveLimit } from "./list-command.js";
+import {
+	escapeListMdCell,
+	isNoEnvFlag,
+	parseCsvFilter,
+	parsePositiveLimit,
+	writeListOutputFile,
+} from "./list-command.js";
 
 export type CategorySortField = "name" | "count" | "verified";
 export type CategoryOrder = "asc" | "desc";
@@ -128,6 +134,45 @@ export function summarizeCategories(servers: RegistryServer[]): CategorySummary[
 		}));
 }
 
+/**
+ * Formats category summaries as a GitHub-Flavored Markdown report.
+ */
+export function formatCategoriesMarkdown(
+	categories: CategorySummary[],
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const totalServers = categories.reduce((sum, c) => sum + c.total, 0);
+	const totalVerified = categories.reduce((sum, c) => sum + c.verified, 0);
+	const lines: string[] = [
+		"## MCPHub Registry Categories",
+		"",
+		`- **Categories:** \`${categories.length}\``,
+		`- **Total Servers:** \`${totalServers}\``,
+		`- **Verified Servers:** \`${totalVerified}\``,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (categories.length === 0) {
+		lines.push("_No categories matched the specified filters._", "");
+		return `${lines.join("\n")}\n`;
+	}
+
+	lines.push("| Category | Servers | Verified | Sample Servers |", "|---|---|---|---|");
+	for (const c of categories) {
+		const sampleRaw = c.servers.slice(0, 5).join(", ") + (c.servers.length > 5 ? ", …" : "");
+		const sampleCell = sampleRaw ? escapeListMdCell(sampleRaw) : "—";
+		lines.push(
+			`| \`${escapeListMdCell(c.category)}\` | \`${c.total}\` | \`${c.verified}\` | ${sampleCell} |`,
+		);
+	}
+	lines.push("");
+	return `${lines.join("\n")}\n`;
+}
+
 export const categoriesCommand = defineCommand({
 	meta: {
 		name: "categories",
@@ -175,8 +220,38 @@ export const categoriesCommand = defineCommand({
 			description: "Output results as JSON",
 			default: false,
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown category report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			alias: "o",
+			description: "Write --json, --markdown, or summary report payload to a file",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only aggregate category and server counts",
+			default: false,
+		},
 	},
 	run({ args }) {
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath =
+			typeof args.output === "string" ? args.output.trim() || undefined : undefined;
+
+		if (asJson && asMarkdown) {
+			logger.error("Cannot combine --json and --markdown.");
+			process.exit(1);
+			return;
+		}
+
+		const structuredError = asJson || (!asMarkdown && summaryOnly);
 		let sortField: CategorySortField;
 		let orderField: CategoryOrder | undefined;
 		let limitCount: number | undefined;
@@ -188,7 +263,7 @@ export const categoriesCommand = defineCommand({
 			minCount = parseMinCount(args["min-count"] as string | undefined);
 		} catch (err) {
 			const msg = (err as Error).message;
-			if (args.json) {
+			if (structuredError) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
 				logger.error(msg);
@@ -215,19 +290,52 @@ export const categoriesCommand = defineCommand({
 			excludeCategory: args.exclude as string | undefined,
 		});
 		const matchedServers = categories.reduce((sum, c) => sum + c.total, 0);
+		const matchedVerified = categories.reduce((sum, c) => sum + c.verified, 0);
 
-		if (args.json) {
-			console.log(
-				JSON.stringify(
-					{
+		if (asMarkdown) {
+			const md = formatCategoriesMarkdown(categories, { summaryOnly });
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, md);
+				console.log(`\n${pc.green("✓")} Category Markdown report written to ${pc.cyan(written)}\n`);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
+		if (asJson || summaryOnly) {
+			const payload = summaryOnly
+				? {
 						totalCategories: categories.length,
 						totalServers: matchedServers,
+						totalVerified: matchedVerified,
+					}
+				: {
+						totalCategories: categories.length,
+						totalServers: matchedServers,
+						totalVerified: matchedVerified,
 						categories,
-					},
-					null,
-					2,
-				),
-			);
+					};
+			const jsonText = JSON.stringify(payload, null, 2);
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, jsonText);
+				if (!asJson) {
+					console.log(
+						`\n${pc.green("✓")} Category summary report written to ${pc.cyan(written)}\n`,
+					);
+				} else {
+					console.log(jsonText);
+				}
+			} else {
+				console.log(jsonText);
+			}
+			return;
+		}
+
+		if (outputPath) {
+			const md = formatCategoriesMarkdown(categories);
+			const written = writeListOutputFile(outputPath, md);
+			console.log(`\n${pc.green("✓")} Category Markdown report written to ${pc.cyan(written)}\n`);
 			return;
 		}
 

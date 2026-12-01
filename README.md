@@ -103,6 +103,8 @@ npx mcphub uninstall filesystem --client cursor,vscode --exit-code
 # Summarize registry categories with optional search, env filter, minimum size, exclusions, sorting, and limit
 npx mcphub categories --sort count --no-env --limit 5 --json
 npx mcphub categories --min-count 3 --exclude other --sort count --order asc
+npx mcphub categories --markdown -o categories.md
+npx mcphub categories --summary-only --json
 
 # Machine-readable JSON, Markdown, or summary reports for scripts
 npx mcphub list --json
