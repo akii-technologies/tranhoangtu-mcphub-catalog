@@ -1,9 +1,9 @@
 name: phiguard
 package: "phiguard"
 source: npm
-description: "Zero-dependency offline PHI de-identification, HIPAA Safe Harbor, Vietnam QD 4750 & Japan APPI compliance MCP server"
+description: "Zero-dependency offline PHI de-identification, Bulk FHIR NDJSON, HIPAA Safe Harbor, Vietnam QD 4750 & Japan APPI MCP server"
 category: security
-tags: [healthcare, hipaa, phi, fhir, hl7, compliance]
+tags: [healthcare, hipaa, phi, fhir, ndjson, hl7, compliance]
 author: tranhoangtu-it
 verified: true
 config:

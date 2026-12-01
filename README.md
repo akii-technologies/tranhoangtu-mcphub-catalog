@@ -27,6 +27,8 @@ Setting up MCP servers means finding the right packages, figuring out config for
 npx mcphub install filesystem
 npx mcphub install github --client cursor,vscode --env GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
 npx mcphub install filesystem --direct --dry-run --json
+npx mcphub install phiguard --direct --dry-run --markdown -o install-plan.md
+npx mcphub install dicomguard --direct --dry-run --summary-only --json
 
 # Install a bundle (multiple servers at once, or preview first)
 npx mcphub bundle install web-developer
