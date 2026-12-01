@@ -18,8 +18,37 @@ export interface ListSummary {
 	sources: Record<string, number>;
 }
 
-function escapeListMdCell(value: string): string {
+export function escapeListMdCell(value: string): string {
 	return value.replaceAll("|", "\\|").replaceAll("\r", "").replaceAll("\n", " ");
+}
+
+/**
+ * Formats a summary source count map as backtick-quoted Markdown text.
+ */
+export function formatListSummarySources(sources: Record<string, number>): string {
+	return (
+		Object.entries(sources)
+			.map(([src, count]) => `\`${escapeListMdCell(src)}\` (${count})`)
+			.join(", ") || "none"
+	);
+}
+
+/**
+ * Renders registry servers as GFM Markdown table lines.
+ */
+export function renderServerMarkdownTable(servers: RegistryServer[]): string[] {
+	const lines = [
+		"| Server | Category | Source | Verified | Env Vars | Description |",
+		"|---|---|---|---|---|---|",
+	];
+	for (const s of servers) {
+		const envCount = Object.keys(s.config.env ?? {}).length;
+		lines.push(
+			`| \`${escapeListMdCell(s.name)}\` | \`${escapeListMdCell(s.category)}\` | \`${escapeListMdCell(s.source)}\` | ${s.verified ? "yes" : "no"} | \`${envCount}\` | ${escapeListMdCell(s.description)} |`,
+		);
+	}
+	lines.push("");
+	return lines;
 }
 
 /**
@@ -66,10 +95,7 @@ export function formatListMarkdown(
 	options: { summaryOnly?: boolean } = {},
 ): string {
 	const summary = summarizeServerList(servers);
-	const sourceText =
-		Object.entries(summary.sources)
-			.map(([src, count]) => `\`${escapeListMdCell(src)}\` (${count})`)
-			.join(", ") || "none";
+	const sourceText = formatListSummarySources(summary.sources);
 	const lines: string[] = [
 		"## mcphub Registry Server List",
 		"",
@@ -88,15 +114,7 @@ export function formatListMarkdown(
 		return `${lines.join("\n")}\n`;
 	}
 
-	lines.push("| Server | Category | Source | Verified | Env Vars | Description |");
-	lines.push("|---|---|---|---|---|---|");
-	for (const s of servers) {
-		const envCount = Object.keys(s.config.env ?? {}).length;
-		lines.push(
-			`| \`${escapeListMdCell(s.name)}\` | \`${escapeListMdCell(s.category)}\` | \`${escapeListMdCell(s.source)}\` | ${s.verified ? "yes" : "no"} | \`${envCount}\` | ${escapeListMdCell(s.description)} |`,
-		);
-	}
-	lines.push("");
+	lines.push(...renderServerMarkdownTable(servers));
 	return `${lines.join("\n")}\n`;
 }
 

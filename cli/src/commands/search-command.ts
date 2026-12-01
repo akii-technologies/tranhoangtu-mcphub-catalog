@@ -1,14 +1,53 @@
 import { defineCommand } from "citty";
 import pc from "picocolors";
+import type { RegistryServer } from "../clients/types.js";
 import { searchServers } from "../core/registry-loader.js";
 import { logger } from "../utils/logger.js";
 import type { CategoryOrder } from "./categories-command.js";
 import {
 	type ServerSortField,
+	escapeListMdCell,
 	filterServers,
+	formatListSummarySources,
 	isNoEnvFlag,
 	parseListQueryArgs,
+	renderServerMarkdownTable,
+	summarizeServerList,
+	writeListOutputFile,
 } from "./list-command.js";
+
+/**
+ * Formats filtered `mcphub search` matches as a GitHub-Flavored Markdown report.
+ */
+export function formatSearchMarkdown(
+	query: string,
+	servers: RegistryServer[],
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeServerList(servers);
+	const lines: string[] = [
+		`## MCPHub Search Results: \`${escapeListMdCell(query)}\``,
+		"",
+		`- **Matched:** \`${summary.totalCount}\``,
+		`- **Verified:** \`${summary.verifiedCount}\``,
+		`- **No Env Required:** \`${summary.noEnvCount}\``,
+		`- **Categories:** \`${summary.categoryCount}\``,
+		`- **Sources:** ${formatListSummarySources(summary.sources)}`,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (servers.length === 0) {
+		lines.push("No servers matched query.", "");
+		return `${lines.join("\n")}\n`;
+	}
+
+	lines.push(...renderServerMarkdownTable(servers));
+	return `${lines.join("\n")}\n`;
+}
 
 /**
  * Returns true when `mcphub search --exit-code` should fail on zero matches.
@@ -79,10 +118,41 @@ export const searchCommand = defineCommand({
 			type: "boolean",
 			description: "Output raw JSON",
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown search report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			alias: "o",
+			description: "Write --json, --markdown, or summary report payload to a file",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only aggregate match counts (no server list)",
+			default: false,
+		},
 	},
 	run({ args }) {
 		const query = args.query as string;
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath =
+			typeof args.output === "string" ? args.output.trim() || undefined : undefined;
+		const exitCodeFlag = Boolean(args["exit-code"]);
+
+		if (asJson && asMarkdown) {
+			logger.error("Cannot combine --json and --markdown.");
+			process.exit(1);
+			return;
+		}
+
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
+		const structuredError = asJson || (!asMarkdown && summaryOnly);
 		let queryOpts: { limit?: number; sort?: ServerSortField; order?: CategoryOrder };
 		try {
 			queryOpts = parseListQueryArgs({
@@ -92,7 +162,7 @@ export const searchCommand = defineCommand({
 			});
 		} catch (err) {
 			const message = (err as Error).message;
-			if (args.json) {
+			if (structuredError) {
 				console.log(JSON.stringify({ error: message }, null, 2));
 			} else {
 				logger.error(message);
@@ -113,11 +183,32 @@ export const searchCommand = defineCommand({
 			order: queryOpts.order,
 		});
 
-		if (args.json) {
-			console.log(JSON.stringify(results, null, 2));
-			if (shouldFailEmptySearch(results.length, Boolean(args["exit-code"]))) {
+		const finishExitCode = () => {
+			if (shouldFailEmptySearch(results.length, exitCodeFlag)) {
 				process.exitCode = 1;
 			}
+		};
+
+		if (asMarkdown) {
+			const md = formatSearchMarkdown(query, results, { summaryOnly });
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, md);
+				console.log(`\n${pc.green("✓")} Search Markdown report written to ${pc.cyan(written)}\n`);
+			} else {
+				process.stdout.write(md);
+			}
+			finishExitCode();
+			return;
+		}
+
+		if (asJson || summaryOnly || outputPath) {
+			const payload = summaryOnly ? { query, ...summarizeServerList(results) } : results;
+			const jsonText = JSON.stringify(payload, null, 2);
+			if (outputPath) {
+				writeListOutputFile(outputPath, jsonText);
+			}
+			console.log(jsonText);
+			finishExitCode();
 			return;
 		}
 
