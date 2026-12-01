@@ -104,8 +104,10 @@ npx mcphub uninstall filesystem --client cursor,vscode --exit-code
 npx mcphub categories --sort count --no-env --limit 5 --json
 npx mcphub categories --min-count 3 --exclude other --sort count --order asc
 
-# Machine-readable JSON output for scripts
+# Machine-readable JSON, Markdown, or summary reports for scripts
 npx mcphub list --json
+npx mcphub list --markdown -o servers.md
+npx mcphub list --summary-only --json
 npx mcphub search database --json
 npx mcphub bundle list --json
 npx mcphub bundle list --server postgres --json

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineCommand } from "citty";
 import pc from "picocolors";
 import type { RegistryServer } from "../clients/types.js";
@@ -6,6 +8,108 @@ import { logger } from "../utils/logger.js";
 import { type CategoryOrder, parseCategoryOrder } from "./categories-command.js";
 
 export type ServerSortField = "name" | "category" | "verified";
+
+export interface ListSummary {
+	totalCount: number;
+	verifiedCount: number;
+	noEnvCount: number;
+	categoryCount: number;
+	categories: Array<{ category: string; count: number }>;
+	sources: Record<string, number>;
+}
+
+function escapeListMdCell(value: string): string {
+	return value.replaceAll("|", "\\|").replaceAll("\r", "").replaceAll("\n", " ");
+}
+
+/**
+ * Computes aggregate counts by verification, environment variables, category, and package source.
+ */
+export function summarizeServerList(servers: RegistryServer[]): ListSummary {
+	const categoryCounts = new Map<string, number>();
+	const sourceCounts = new Map<string, number>();
+	let verifiedCount = 0;
+	let noEnvCount = 0;
+
+	for (const server of servers) {
+		if (server.verified) verifiedCount += 1;
+		if (Object.keys(server.config.env ?? {}).length === 0) noEnvCount += 1;
+		categoryCounts.set(server.category, (categoryCounts.get(server.category) ?? 0) + 1);
+		sourceCounts.set(server.source, (sourceCounts.get(server.source) ?? 0) + 1);
+	}
+
+	const categories = [...categoryCounts.entries()]
+		.sort((a, b) => a[0].localeCompare(b[0]))
+		.map(([category, count]) => ({ category, count }));
+	const sources: Record<string, number> = {};
+	for (const [source, count] of [...sourceCounts.entries()].sort((a, b) =>
+		a[0].localeCompare(b[0]),
+	)) {
+		sources[source] = count;
+	}
+
+	return {
+		totalCount: servers.length,
+		verifiedCount,
+		noEnvCount,
+		categoryCount: categories.length,
+		categories,
+		sources,
+	};
+}
+
+/**
+ * Formats filtered registry servers as a GitHub-Flavored Markdown report.
+ */
+export function formatListMarkdown(
+	servers: RegistryServer[],
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeServerList(servers);
+	const sourceText =
+		Object.entries(summary.sources)
+			.map(([src, count]) => `\`${escapeListMdCell(src)}\` (${count})`)
+			.join(", ") || "none";
+	const lines: string[] = [
+		"## mcphub Registry Server List",
+		"",
+		`- **Servers:** \`${summary.totalCount}\` (\`${summary.verifiedCount}\` verified, \`${summary.noEnvCount}\` no-env)`,
+		`- **Categories:** \`${summary.categoryCount}\``,
+		`- **Sources:** ${sourceText}`,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (servers.length === 0) {
+		lines.push("_No servers matched the specified filters._", "");
+		return `${lines.join("\n")}\n`;
+	}
+
+	lines.push("| Server | Category | Source | Verified | Env Vars | Description |");
+	lines.push("|---|---|---|---|---|---|");
+	for (const s of servers) {
+		const envCount = Object.keys(s.config.env ?? {}).length;
+		lines.push(
+			`| \`${escapeListMdCell(s.name)}\` | \`${escapeListMdCell(s.category)}\` | \`${escapeListMdCell(s.source)}\` | ${s.verified ? "yes" : "no"} | \`${envCount}\` | ${escapeListMdCell(s.description)} |`,
+		);
+	}
+	lines.push("");
+	return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Writes list report output to disk, creating missing parent directories if needed.
+ */
+export function writeListOutputFile(outputPath: string, content: string): string {
+	const targetPath = path.resolve(outputPath);
+	fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+	const normalized = content.endsWith("\n") ? content : `${content}\n`;
+	fs.writeFileSync(targetPath, normalized, "utf-8");
+	return targetPath;
+}
 
 export interface ListFilterOptions {
 	category?: string;
@@ -196,9 +300,39 @@ export const listCommand = defineCommand({
 		json: {
 			type: "boolean",
 			description: "Output raw JSON",
+			default: false,
+		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown server catalog report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			alias: "o",
+			description: "Write --json, --markdown, or summary report payload to a file",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only aggregate server, verification, category, and source counts",
+			default: false,
 		},
 	},
 	run({ args }) {
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath =
+			typeof args.output === "string" ? args.output.trim() || undefined : undefined;
+
+		if (asJson && asMarkdown) {
+			logger.error("Cannot combine --json and --markdown.");
+			process.exit(1);
+			return;
+		}
+
 		const noEnv = isNoEnvFlag(args as Record<string, unknown>);
 		let queryOpts: { limit?: number; sort?: ServerSortField; order?: CategoryOrder };
 		try {
@@ -209,7 +343,7 @@ export const listCommand = defineCommand({
 			});
 		} catch (err) {
 			const message = (err as Error).message;
-			if (args.json) {
+			if (asJson) {
 				console.log(JSON.stringify({ error: message }, null, 2));
 			} else {
 				logger.error(message);
@@ -232,31 +366,83 @@ export const listCommand = defineCommand({
 			order: queryOpts.order,
 		});
 
-		if (args.json) {
-			console.log(JSON.stringify(filtered, null, 2));
+		if (asMarkdown) {
+			const md = formatListMarkdown(filtered, { summaryOnly });
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, md);
+				console.log(
+					`\n${pc.green("✓")} Server list Markdown report written to ${pc.cyan(written)}\n`,
+				);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
+		if (asJson) {
+			const payload = summaryOnly ? summarizeServerList(filtered) : filtered;
+			const jsonText = JSON.stringify(payload, null, 2);
+			if (outputPath) {
+				writeListOutputFile(outputPath, jsonText);
+			}
+			console.log(jsonText);
+			return;
+		}
+
+		if (summaryOnly) {
+			const summary = summarizeServerList(filtered);
+			const summaryLines = [
+				`Available MCP Servers Summary: ${summary.totalCount} server(s) (${summary.verifiedCount} verified, ${summary.noEnvCount} no-env) across ${summary.categoryCount} category(ies)`,
+				`Sources: ${
+					Object.entries(summary.sources)
+						.map(([src, cnt]) => `${src}=${cnt}`)
+						.join(", ") || "none"
+				}`,
+			];
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, summaryLines.join("\n"));
+				console.log(`\n${pc.green("✓")} Server summary written to ${pc.cyan(written)}\n`);
+			} else {
+				console.log(`\n${summaryLines[0]}\n${pc.dim(`  ${summaryLines[1]}`)}\n`);
+			}
 			return;
 		}
 
 		if (filtered.length === 0) {
-			logger.warn(
+			const emptyMsg =
 				args.category || args.tag || args.source || args.exclude || args.verified || noEnv
 					? "No servers matched the specified filters."
-					: "Registry is empty.",
-			);
+					: "Registry is empty.";
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, emptyMsg);
+				console.log(`\n${pc.green("✓")} Server list report written to ${pc.cyan(written)}\n`);
+				return;
+			}
+			logger.warn(emptyMsg);
 			return;
 		}
 
 		if (queryOpts.sort || queryOpts.order) {
 			const sortLabel = queryOpts.sort ?? "name";
 			const orderLabel = queryOpts.order ? ` (${queryOpts.order})` : "";
+			const plainLines = [
+				`Available MCP Servers (${filtered.length} total, sorted by ${sortLabel}${orderLabel})`,
+			];
 			logger.bold(
 				`\n${pc.bold("Available MCP Servers")} (${filtered.length} total, sorted by ${sortLabel}${orderLabel})\n`,
 			);
 			for (const s of filtered) {
+				const verifiedMark = s.verified ? " [verified]" : "";
+				plainLines.push(`  ${s.name}${verifiedMark} [${s.category}] - ${s.description}`);
 				const verified = s.verified ? pc.green(" ✔") : "  ";
 				const name = pc.cyan(s.name.padEnd(26));
 				const cat = pc.dim(`[${s.category}]`.padEnd(16));
 				console.log(`  ${name}${verified}  ${cat} ${pc.dim(s.description)}`);
+			}
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, plainLines.join("\n"));
+				console.log(`\n${pc.green("✓")} Server list report written to ${pc.cyan(written)}\n`);
+				return;
 			}
 			console.log(
 				pc.dim(`\n  ✔ = verified  |  Run ${pc.bold("mcphub info <server>")} for details\n`),
@@ -272,16 +458,26 @@ export const listCommand = defineCommand({
 			byCategory.set(server.category, group);
 		}
 
+		const plainLines = [`Available MCP Servers (${filtered.length} total)`];
 		logger.bold(`\n${pc.bold("Available MCP Servers")} (${filtered.length} total)\n`);
 
 		for (const [category, list] of [...byCategory.entries()].sort()) {
+			plainLines.push(`  ${category}`);
 			console.log(pc.bold(pc.yellow(`  ${category}`)));
 			for (const s of list) {
+				const verifiedMark = s.verified ? " [verified]" : "";
+				plainLines.push(`    ${s.name}${verifiedMark} - ${s.description}`);
 				const verified = s.verified ? pc.green(" ✔") : "";
 				const name = pc.cyan(s.name.padEnd(26));
 				console.log(`    ${name}${verified}  ${pc.dim(s.description)}`);
 			}
 			console.log();
+		}
+
+		if (outputPath) {
+			const written = writeListOutputFile(outputPath, plainLines.join("\n"));
+			console.log(`${pc.green("✓")} Server list report written to ${pc.cyan(written)}\n`);
+			return;
 		}
 
 		console.log(pc.dim(`  ✔ = verified  |  Run ${pc.bold("mcphub info <server>")} for details\n`));
