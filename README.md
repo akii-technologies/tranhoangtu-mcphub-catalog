@@ -48,10 +48,12 @@ npx mcphub list --tag search,web --source npm,pypi --exclude brave-search --veri
 npx mcphub list --no-env --sort name --order desc --limit 10
 npx mcphub search database --exclude sqlite --no-env --sort verified --limit 5 --exit-code
 
-# Show server details, emit a ready-to-paste .mcp.json snippet, or generate a .env template
+# Show server details, emit a ready-to-paste .mcp.json snippet, Markdown card, or .env template
 npx mcphub info postgres
 npx mcphub info postgres --mcp-config
 npx mcphub info postgres --env-template
+npx mcphub info phiguard --markdown -o phiguard-info.md
+npx mcphub info dicomguard --summary-only --json
 
 # Inspect installed AI clients and configured servers (add --exit-code for CI health checks)
 npx mcphub status --detected --non-empty --client cursor,vscode --server github,postgres --exclude memory --json --exit-code

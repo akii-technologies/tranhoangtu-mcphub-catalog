@@ -1,0 +1,16 @@
+name: phiguard
+package: "phiguard"
+source: npm
+description: "Zero-dependency offline PHI de-identification, HIPAA Safe Harbor, Vietnam QD 4750 & Japan APPI compliance MCP server"
+category: security
+tags: [healthcare, hipaa, phi, fhir, hl7, compliance]
+author: tranhoangtu-it
+verified: true
+config:
+  command: npx
+  args: ["-y", "phiguard", "mcp"]
+  env: {}
+links:
+  repo: "https://github.com/tranhoangtu-it/phiguard"
+  docs: "https://tranhoangtu-it.github.io/phiguard/"
+  homepage: "https://tranhoangtu-it.github.io/phiguard/"

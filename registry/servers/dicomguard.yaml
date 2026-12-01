@@ -1,0 +1,16 @@
+name: dicomguard
+package: "dicomguard"
+source: npm
+description: "Zero-dependency binary DICOM Part 10 inspector, NEMA PS3.15 de-identifier & burned-in PHI detector MCP server"
+category: security
+tags: [dicom, medical-imaging, radiology, hipaa, nema, phi]
+author: tranhoangtu-it
+verified: true
+config:
+  command: npx
+  args: ["-y", "dicomguard", "mcp"]
+  env: {}
+links:
+  repo: "https://github.com/tranhoangtu-it/dicomguard"
+  docs: "https://tranhoangtu-it.github.io/dicomguard/"
+  homepage: "https://tranhoangtu-it.github.io/dicomguard/"
