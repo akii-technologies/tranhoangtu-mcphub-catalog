@@ -21,7 +21,12 @@ import {
 import { logger } from "../utils/logger.js";
 import { type CategoryOrder, parseCategoryOrder } from "./categories-command.js";
 import { formatServerEnvBlock, getSortedServerEnvEntries } from "./info-command.js";
-import { parseCsvFilter, parsePositiveLimit } from "./list-command.js";
+import {
+	escapeListMdCell,
+	parseCsvFilter,
+	parsePositiveLimit,
+	writeListOutputFile,
+} from "./list-command.js";
 
 const VALID_CLIENTS = getValidClientTypes();
 
@@ -146,6 +151,48 @@ export function collectBundleEnvSummary(servers: RegistryServer[]): {
 	};
 }
 
+/**
+ * Formats curated bundles as a GitHub-Flavored Markdown report.
+ */
+export function formatBundleListMarkdown(
+	bundles: RegistryBundle[],
+	options: { summaryOnly?: boolean } = {},
+): string {
+	const totalServerRefs = bundles.reduce((sum, b) => sum + b.servers.length, 0);
+	const uniqueServers = new Set(bundles.flatMap((b) => b.servers)).size;
+	const lines: string[] = [
+		"## MCPHub Curated Bundles",
+		"",
+		`- **Bundles:** \`${bundles.length}\``,
+		`- **Total Server References:** \`${totalServerRefs}\``,
+		`- **Unique Servers:** \`${uniqueServers}\``,
+		"",
+	];
+
+	if (options.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (bundles.length === 0) {
+		lines.push("_No bundles matched the specified filters._", "");
+		return `${lines.join("\n")}\n`;
+	}
+
+	lines.push(
+		"| Bundle | Category | Servers | Included Servers | Description |",
+		"|---|---|---|---|---|",
+	);
+	for (const b of bundles) {
+		const categoryCell = escapeListMdCell(b.category ?? "general");
+		const serversCell = b.servers.length > 0 ? escapeListMdCell(b.servers.join(", ")) : "—";
+		lines.push(
+			`| \`${escapeListMdCell(b.name)}\` | \`${categoryCell}\` | \`${b.servers.length}\` | ${serversCell} | ${escapeListMdCell(b.description)} |`,
+		);
+	}
+	lines.push("");
+	return `${lines.join("\n")}\n`;
+}
+
 const listCmd = defineCommand({
 	meta: { name: "list", description: "List all available bundles" },
 	args: {
@@ -186,8 +233,38 @@ const listCmd = defineCommand({
 			description: "Output results as JSON",
 			default: false,
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown bundle report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			alias: "o",
+			description: "Write --json, --markdown, or summary report payload to a file",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Output only aggregate bundle and server counts",
+			default: false,
+		},
 	},
 	async run({ args }) {
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath =
+			typeof args.output === "string" ? args.output.trim() || undefined : undefined;
+
+		if (asJson && asMarkdown) {
+			logger.error("Cannot combine --json and --markdown.");
+			process.exit(1);
+			return;
+		}
+
+		const structuredError = asJson || (!asMarkdown && summaryOnly);
 		let sortField: BundleSortField | undefined;
 		let orderField: CategoryOrder | undefined;
 		let limitCount: number | undefined;
@@ -198,7 +275,7 @@ const listCmd = defineCommand({
 			limitCount = parsePositiveLimit(args.limit as string | undefined);
 		} catch (err) {
 			const msg = (err as Error).message;
-			if (args.json) {
+			if (structuredError) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
 				logger.error(msg);
@@ -215,17 +292,48 @@ const listCmd = defineCommand({
 			order: orderField,
 			limit: limitCount,
 		});
-		if (args.json) {
-			console.log(
-				JSON.stringify(
-					{
+		const totalServerRefs = bundles.reduce((sum, b) => sum + b.servers.length, 0);
+		const uniqueServers = new Set(bundles.flatMap((b) => b.servers)).size;
+
+		if (asMarkdown) {
+			const md = formatBundleListMarkdown(bundles, { summaryOnly });
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, md);
+				console.log(`\n${pc.green("✓")} Bundle Markdown report written to ${pc.cyan(written)}\n`);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
+		if (asJson || summaryOnly) {
+			const payload = summaryOnly
+				? {
+						total: bundles.length,
+						totalServerRefs,
+						uniqueServers,
+					}
+				: {
 						total: bundles.length,
 						bundles,
-					},
-					null,
-					2,
-				),
-			);
+					};
+			const jsonText = JSON.stringify(payload, null, 2);
+			if (outputPath) {
+				const written = writeListOutputFile(outputPath, jsonText);
+				if (!asJson) {
+					console.log(`\n${pc.green("✓")} Bundle summary report written to ${pc.cyan(written)}\n`);
+				} else {
+					console.log(jsonText);
+				}
+			} else {
+				console.log(jsonText);
+			}
+			return;
+		}
+
+		if (outputPath) {
+			const written = writeListOutputFile(outputPath, formatBundleListMarkdown(bundles));
+			console.log(`\n${pc.green("✓")} Bundle Markdown report written to ${pc.cyan(written)}\n`);
 			return;
 		}
 		if (bundles.length === 0) {
