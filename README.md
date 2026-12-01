@@ -94,6 +94,8 @@ npx mcphub export --markdown -o export-report.md
 npx mcphub export --summary-only --json
 npx mcphub import mcp-servers.json --server github --dry-run --exit-code --json
 npx mcphub import mcphub-snapshot.json --exclude memory --overwrite --json
+npx mcphub import mcphub-snapshot.json --dry-run --markdown -o import-report.md
+npx mcphub import mcphub-snapshot.json --dry-run --summary-only --json
 
 # Remove a server from AI clients (supports comma-separated --client and --exit-code)
 npx mcphub uninstall filesystem --client cursor,vscode --exit-code

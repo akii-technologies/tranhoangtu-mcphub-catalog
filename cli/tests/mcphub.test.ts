@@ -43,8 +43,11 @@ import {
 } from "../src/commands/export-command.js";
 import {
 	filterImportSnapshot,
+	formatImportMarkdown,
 	hasImportedChanges,
 	importCommand,
+	summarizeImportReport,
+	writeImportOutputFile,
 } from "../src/commands/import-command.js";
 import { buildEnvTemplate, buildMcpServerSnippet } from "../src/commands/info-command.js";
 import {
@@ -288,7 +291,7 @@ test("inspectClientStatus reports detected clients and configured server names",
 });
 
 test("constants expose updated version and tranhoangtu-it remote registry URL", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	assert.equal(
 		REGISTRY_REMOTE_URL,
 		"https://raw.githubusercontent.com/tranhoangtu-it/mcphub/main/registry/index.json",
@@ -1706,7 +1709,7 @@ test("exportClientConfigs and exportPortableMcpServers support excludeServers an
 		assert.equal(portable.serverCount, 1);
 		assert.deepEqual(Object.keys(portable.mcpServers), ["github"]);
 		assert.equal(isEmptyExport(0), true);
-		assert.equal(APP_VERSION, "0.49.0");
+		assert.equal(APP_VERSION, "0.50.0");
 	} finally {
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
@@ -1940,7 +1943,7 @@ test("filterServers supports exclude CSV across list and search cleanly", () => 
 		excluded.some((s) => s.name === firstTarget),
 		false,
 	);
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 });
 
 test("filterBundles supports exclude CSV and search query cleanly", () => {
@@ -2010,7 +2013,7 @@ test("filterBundles supports exclude CSV and search query cleanly", () => {
 });
 
 test("filterServers and sortServers support --order asc|desc across list and search cleanly", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const orderedSample = filterServers(
 		[
 			{
@@ -2058,7 +2061,7 @@ test("filterServers and sortServers support --order asc|desc across list and sea
 });
 
 test("filterDoctorReport supports onlyErrors to isolate error diagnostics cleanly", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const sample = {
 		checkedClients: 2,
 		detectedClients: 2,
@@ -2122,7 +2125,7 @@ test("hasImportedChanges and importCommand --exit-code detect import drift clean
 });
 
 test("security-auditor flags plaintext secrets, http endpoints, unpinned npx packages, broad roots, and exposes auditCommand", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	assert.equal(auditCommand.meta?.name, "audit");
 	assert.equal(auditCommand.args?.["fail-on"]?.type, "string");
 	assert.equal(parseAuditSeverity("HIGH"), "high");
@@ -2289,7 +2292,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 		],
 	};
 
-	const sarif = formatAuditSarif(sampleReport, "0.49.0") as {
+	const sarif = formatAuditSarif(sampleReport, "0.50.0") as {
 		version: string;
 		runs: Array<{
 			tool: { driver: { name: string; version: string; rules: Array<{ id: string }> } };
@@ -2298,7 +2301,7 @@ test("v0.43.0 formatAuditSarif emits valid SARIF 2.1.0 schema and expanded 52+ s
 	};
 	assert.equal(sarif.version, "2.1.0");
 	assert.equal(sarif.runs[0]?.tool.driver.name, "mcphub");
-	assert.equal(sarif.runs[0]?.tool.driver.version, "0.49.0");
+	assert.equal(sarif.runs[0]?.tool.driver.version, "0.50.0");
 	assert.equal(sarif.runs[0]?.tool.driver.rules.length, 6);
 	assert.deepEqual(
 		sarif.runs[0]?.results.map((r) => [r.ruleId, r.level]),
@@ -2378,7 +2381,7 @@ test("v0.44.0 formatDoctorMarkdown renders client/server diagnostics and optiona
 });
 
 test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client status tables", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const entries = [
 		{
 			client: "claude-desktop" as const,
@@ -2419,7 +2422,7 @@ test("v0.46.0 summarizeClientStatus and formatStatusMarkdown render client statu
 });
 
 test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output, and --summary-only", () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const sample: ClientDiffReport = {
 		left: "cursor",
 		leftDisplayName: "Cursor",
@@ -2513,7 +2516,7 @@ test("v0.46.0 formatDiffMarkdown and diffCommand support --markdown, -o/--output
 });
 
 test("summarizeSyncReport, formatSyncMarkdown, and syncCommand support --markdown, -o/--output, and --summary-only", async () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const sample: SyncReport = {
 		from: "cursor",
 		sourceServerCount: 2,
@@ -2622,7 +2625,7 @@ test("summarizeSyncReport, formatSyncMarkdown, and syncCommand support --markdow
 });
 
 test("v0.48.0 summarizeAuditReport, formatAuditMarkdown, and auditCommand support --markdown, -o/--output, and --summary-only", async () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const sampleReport = {
 		checkedClients: 2,
 		detectedClients: 1,
@@ -2768,7 +2771,7 @@ test("v0.48.0 summarizeAuditReport, formatAuditMarkdown, and auditCommand suppor
 });
 
 test("summarizeExportSnapshot, formatExportMarkdown, and exportCommand support --markdown, -o/--output, and --summary-only", async () => {
-	assert.equal(APP_VERSION, "0.49.0");
+	assert.equal(APP_VERSION, "0.50.0");
 	const sampleSnapshot = {
 		schemaVersion: 1 as const,
 		exportedAt: "2026-12-01T00:00:00Z",
@@ -2888,6 +2891,153 @@ test("summarizeExportSnapshot, formatExportMarkdown, and exportCommand support -
 		assert.equal(parsedSummary.format, "mcp-servers");
 		assert.equal(parsedSummary.serverCount, 1);
 	} finally {
+		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
+		else process.env.HOME = prevHome;
+		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
+		else process.env.USERPROFILE = prevUserProfile;
+		if (prevAppData === undefined) Reflect.deleteProperty(process.env, "APPDATA");
+		else process.env.APPDATA = prevAppData;
+		if (prevLocalAppData === undefined) Reflect.deleteProperty(process.env, "LOCALAPPDATA");
+		else process.env.LOCALAPPDATA = prevLocalAppData;
+		if (prevXdg === undefined) Reflect.deleteProperty(process.env, "XDG_CONFIG_HOME");
+		else process.env.XDG_CONFIG_HOME = prevXdg;
+		fs.rmSync(tmpHome, { recursive: true, force: true });
+	}
+});
+
+test("summarizeImportReport, formatImportMarkdown, and importCommand support --markdown, -o/--output, and --summary-only", async () => {
+	assert.equal(APP_VERSION, "0.50.0");
+	assert.equal(importCommand.args.markdown?.type, "boolean");
+	assert.equal(importCommand.args.output?.alias, "o");
+	assert.equal(importCommand.args["summary-only"]?.type, "boolean");
+
+	const sampleReport = {
+		dryRun: true,
+		overwrite: false,
+		totalImported: 2,
+		totalSkipped: 1,
+		clients: [
+			{
+				client: "cursor" as const,
+				displayName: "Cursor | Local",
+				imported: ["github", "fetch|v2"],
+				skipped: ["memory"],
+			},
+			{
+				client: "vscode" as const,
+				displayName: "VS Code",
+				imported: [],
+				skipped: [],
+			},
+		],
+	};
+
+	const summary = summarizeImportReport(sampleReport);
+	assert.equal(summary.clientCount, 2);
+	assert.equal(summary.changedClientCount, 1);
+	assert.equal(summary.totalImported, 2);
+	assert.equal(summary.totalSkipped, 1);
+	assert.equal(summary.clients[0]?.importedCount, 2);
+
+	const mdFull = formatImportMarkdown(sampleReport);
+	assert.match(mdFull, /## mcphub Import Report/);
+	assert.match(mdFull, /Cursor \\\| Local \(`cursor`\)/);
+	assert.match(mdFull, /`fetch\\\|v2`/);
+
+	const mdSummaryOnly = formatImportMarkdown(sampleReport, { summaryOnly: true });
+	assert.match(mdSummaryOnly, /- \*\*Would Import:\*\* `2`/);
+	assert.ok(!mdSummaryOnly.includes("| Client | Imported |"));
+
+	const mdEmpty = formatImportMarkdown({
+		dryRun: false,
+		overwrite: true,
+		totalImported: 0,
+		totalSkipped: 0,
+		clients: [],
+	});
+	assert.match(mdEmpty, /_No client entries matched the import filter\._/);
+
+	const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "mcphub-import-md-"));
+	const prevHome = process.env.HOME;
+	const prevUserProfile = process.env.USERPROFILE;
+	const prevAppData = process.env.APPDATA;
+	const prevLocalAppData = process.env.LOCALAPPDATA;
+	const prevXdg = process.env.XDG_CONFIG_HOME;
+	const prevExitCode = process.exitCode;
+	process.env.HOME = tmpHome;
+	process.env.USERPROFILE = tmpHome;
+	process.env.APPDATA = tmpHome;
+	process.env.LOCALAPPDATA = tmpHome;
+	process.env.XDG_CONFIG_HOME = path.join(tmpHome, ".config");
+	try {
+		const helperOut = writeImportOutputFile(
+			path.join(tmpHome, "nested", "helper.txt"),
+			"mcphub helper test",
+		);
+		assert.equal(fs.readFileSync(helperOut, "utf-8"), "mcphub helper test\n");
+
+		const cursor = getClientByType("cursor");
+		cursor.addServer("existing", { command: "npx", args: ["-y", "existing-mcp"] });
+
+		const snapPath = path.join(tmpHome, "snapshot.json");
+		fs.writeFileSync(
+			snapPath,
+			JSON.stringify({
+				mcpServers: {
+					github: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github@0.6.2"] },
+				},
+			}),
+			"utf-8",
+		);
+
+		const outMd = path.join(tmpHome, "reports", "import.md");
+		await importCommand.run?.({
+			args: {
+				file: snapPath,
+				client: "cursor",
+				overwrite: false,
+				"dry-run": true,
+				json: false,
+				markdown: true,
+				output: outMd,
+				"summary-only": false,
+				"exit-code": true,
+			},
+			rawArgs: [],
+			cmd: importCommand,
+		} as never);
+		const writtenMd = fs.readFileSync(outMd, "utf-8");
+		assert.match(writtenMd, /## mcphub Import Report/);
+		assert.match(writtenMd, /`github`/);
+		assert.equal(process.exitCode, 1);
+
+		process.exitCode = prevExitCode;
+		const outSummaryJson = path.join(tmpHome, "reports", "import-summary.json");
+		await importCommand.run?.({
+			args: {
+				file: snapPath,
+				client: "cursor",
+				overwrite: false,
+				"dry-run": true,
+				json: true,
+				markdown: false,
+				output: outSummaryJson,
+				"summary-only": true,
+				"exit-code": false,
+			},
+			rawArgs: [],
+			cmd: importCommand,
+		} as never);
+		const parsedSummary = JSON.parse(fs.readFileSync(outSummaryJson, "utf-8")) as {
+			dryRun: boolean;
+			totalImported: number;
+			changedClientCount: number;
+		};
+		assert.equal(parsedSummary.dryRun, true);
+		assert.equal(parsedSummary.totalImported, 1);
+		assert.equal(parsedSummary.changedClientCount, 1);
+	} finally {
+		process.exitCode = prevExitCode;
 		if (prevHome === undefined) Reflect.deleteProperty(process.env, "HOME");
 		else process.env.HOME = prevHome;
 		if (prevUserProfile === undefined) Reflect.deleteProperty(process.env, "USERPROFILE");
