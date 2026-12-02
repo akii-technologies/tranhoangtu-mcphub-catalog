@@ -156,6 +156,82 @@ export function writeBundleReportOutput(outputPath: string, content: string): st
 	return writeListOutputFile(outputPath, content);
 }
 
+export interface BundleShowSummary {
+	bundle: string;
+	resolvedCount: number;
+	unresolvedCount: number;
+	requiredEnvCount: number;
+}
+
+/**
+ * Computes aggregate counts for a `mcphub bundle show` report.
+ */
+export function summarizeBundleShow(
+	bundle: RegistryBundle,
+	servers: RegistryServer[],
+): BundleShowSummary {
+	const resolvedNames = new Set(servers.map((s) => s.name));
+	const envKeys = new Set<string>();
+	for (const s of servers) {
+		for (const [k] of getSortedServerEnvEntries(s)) {
+			envKeys.add(k);
+		}
+	}
+	return {
+		bundle: bundle.name,
+		resolvedCount: servers.length,
+		unresolvedCount: bundle.servers.filter((id) => !resolvedNames.has(id)).length,
+		requiredEnvCount: envKeys.size,
+	};
+}
+
+/**
+ * Formats a curated bundle specification as GitHub-Flavored Markdown.
+ */
+export function formatBundleShowMarkdown(
+	bundle: RegistryBundle,
+	servers: RegistryServer[],
+	opts: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeBundleShow(bundle, servers);
+	const resolvedNames = new Set(servers.map((s) => s.name));
+	const unresolved = bundle.servers.filter((id) => !resolvedNames.has(id));
+	const lines: string[] = [
+		`## mcphub Bundle: \`${escapeListMdCell(bundle.name)}\``,
+		"",
+		bundle.description,
+		"",
+		`- **Resolved Servers:** ${summary.resolvedCount}`,
+		`- **Unresolved Servers:** ${summary.unresolvedCount}`,
+		`- **Required Env Vars:** ${summary.requiredEnvCount}`,
+		"",
+	];
+
+	if (opts.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (servers.length > 0) {
+		lines.push("| Server | Verified | Package | Description |", "|---|---|---|---|");
+		for (const s of servers) {
+			const verified = s.verified ? "yes" : "no";
+			lines.push(
+				`| \`${escapeListMdCell(s.name)}\` | \`${verified}\` | \`${escapeListMdCell(s.package)}\` | ${escapeListMdCell(s.description)} |`,
+			);
+		}
+		lines.push("");
+	}
+
+	if (unresolved.length > 0) {
+		lines.push(
+			`- **Missing Registry Entries:** ${unresolved.map((u) => `\`${escapeListMdCell(u)}\``).join(", ")}`,
+			"",
+		);
+	}
+
+	return `${lines.join("\n")}\n`;
+}
+
 export type BundleSortField = "name" | "servers";
 
 /**
@@ -506,15 +582,42 @@ const showCmd = defineCommand({
 			description: "Output results as JSON",
 			default: false,
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown bundle specification report",
+			default: false,
+		},
+		output: {
+			type: "string",
+			description: "Write --json, --markdown, or summary output to a file",
+			alias: "o",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Include only summary counts in --json, --markdown, or text output",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const asMcpConfig = Boolean(args["mcp-config"] ?? (args as Record<string, unknown>).mcpConfig);
 		const asEnvTemplate = Boolean(
 			args["env-template"] ?? (args as Record<string, unknown>).envTemplate,
 		);
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath = (args.output as string | undefined)?.trim();
+
+		if (asJson && asMarkdown) {
+			console.error(pc.red("Options --json and --markdown cannot be used together."));
+			process.exit(1);
+		}
+
 		const bundle = findBundle(args.name);
 		if (!bundle) {
-			if (args.json || asMcpConfig) {
+			if (asJson || asMcpConfig) {
 				console.log(
 					JSON.stringify({ error: `Bundle "${args.name}" not found.`, bundle: args.name }, null, 2),
 				);
@@ -532,7 +635,7 @@ const showCmd = defineCommand({
 		}
 		if (asEnvTemplate) {
 			const template = buildBundleEnvTemplate(bundle.name, servers);
-			if (args.json) {
+			if (asJson) {
 				const { keys, envByServer } = collectBundleEnvSummary(servers);
 				console.log(
 					JSON.stringify(
@@ -551,19 +654,46 @@ const showCmd = defineCommand({
 			}
 			return;
 		}
-		if (args.json) {
+
+		if (asMarkdown) {
+			const md = formatBundleShowMarkdown(bundle, servers, { summaryOnly });
+			if (outputPath) {
+				const written = writeBundleReportOutput(outputPath, md);
+				console.log(`\n${pc.green("✓")} Bundle Markdown report written to ${pc.cyan(written)}\n`);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
+		if (asJson) {
 			const resolvedNames = new Set(servers.map((s) => s.name));
-			console.log(
-				JSON.stringify(
-					{
+			const payload = summaryOnly
+				? summarizeBundleShow(bundle, servers)
+				: {
 						...bundle,
 						resolvedServers: servers,
 						unresolvedServers: bundle.servers.filter((id) => !resolvedNames.has(id)),
-					},
-					null,
-					2,
-				),
-			);
+					};
+			const jsonOut = JSON.stringify(payload, null, 2);
+			if (outputPath) {
+				writeBundleReportOutput(outputPath, jsonOut);
+			}
+			console.log(jsonOut);
+			return;
+		}
+
+		if (outputPath || summaryOnly) {
+			const summary = summarizeBundleShow(bundle, servers);
+			const content = outputPath
+				? formatBundleShowMarkdown(bundle, servers, { summaryOnly })
+				: `${summary.bundle}: ${summary.resolvedCount} resolved, ${summary.unresolvedCount} missing, ${summary.requiredEnvCount} env vars`;
+			if (outputPath) {
+				const written = writeBundleReportOutput(outputPath, content);
+				console.log(`\n${pc.green("✓")} Bundle report written to ${pc.cyan(written)}\n`);
+			} else {
+				console.log(content);
+			}
 			return;
 		}
 

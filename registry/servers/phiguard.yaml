@@ -1,9 +1,9 @@
 name: phiguard
 package: "phiguard"
 source: npm
-description: "Zero-dependency offline PHI de-identification MCP server for HL7 FHIR R4/R5, Bulk NDJSON, C-CDA, NCPDP SCRIPT e-Rx XML, ASC X12N 837/835, Vietnam QD 4750 & Japan APPI"
+description: "Zero-dependency offline PHI de-identification MCP server for HL7 FHIR R4/R5, Bulk NDJSON, C-CDA, NCPDP SCRIPT e-Rx XML, ASC X12N 837/835, ASTM LIS2-A2, CDISC ODM-XML, Vietnam QD 4750 & Japan APPI"
 category: security
-tags: [healthcare, hipaa, phi, fhir, ndjson, hl7, ncpdp, x12, compliance]
+tags: [healthcare, hipaa, phi, fhir, hl7, ncpdp, x12, astm, odm, compliance]
 author: tranhoangtu-it
 verified: true
 config:

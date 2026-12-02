@@ -30,7 +30,9 @@ npx mcphub install filesystem --direct --dry-run --json
 npx mcphub install phiguard --direct --dry-run --markdown -o install-plan.md
 npx mcphub install dicomguard --direct --dry-run --summary-only --json
 
-# Install a bundle (multiple servers at once, or preview first)
+# Install or inspect a bundle (show Markdown/JSON card, install multiple servers, or preview first)
+npx mcphub bundle show web-developer --markdown -o bundle-web.md
+npx mcphub bundle show web-developer --summary-only --json
 npx mcphub bundle install web-developer
 npx mcphub bundle install web-developer --dry-run
 
