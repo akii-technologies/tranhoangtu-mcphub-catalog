@@ -80,9 +80,11 @@ npx mcphub audit --sarif -o mcphub-audit.sarif
 npx mcphub audit --markdown -o audit-report.md
 npx mcphub audit --only-findings --severity medium --fail-on high --exclude memory --summary-only
 
-# Export a curated bundle as portable mcpServers JSON (optionally filtered with --include / --exclude)
+# Export a curated bundle as portable mcpServers JSON or Markdown report (optionally filtered with --include / --exclude)
 npx mcphub bundle export web-developer -o mcp-servers.json --exclude puppeteer
 npx mcphub bundle export web-developer --include github,fetch -o mcp-servers.json
+npx mcphub bundle export web-developer --markdown -o bundle-export.md
+npx mcphub bundle export web-developer --summary-only --json
 
 # Diff configured MCP servers between any two AI clients (filter by --server, --exclude, --only-changed, or export --markdown)
 npx mcphub diff --left cursor --right vscode --server github,postgres --only-changed

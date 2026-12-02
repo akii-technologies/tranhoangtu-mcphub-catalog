@@ -982,6 +982,87 @@ export interface ExportedBundleConfig {
 	unresolvedServers: string[];
 }
 
+export interface BundleExportSummary {
+	bundle: string;
+	description: string;
+	resolvedCount: number;
+	unresolvedCount: number;
+	resolvedServers: string[];
+	unresolvedServers: string[];
+	envVarCount: number;
+}
+
+/**
+ * Computes aggregate counts for a `mcphub bundle export` summary report.
+ */
+export function summarizeBundleExport(exported: ExportedBundleConfig): BundleExportSummary {
+	const resolvedServers = Object.keys(exported.mcpServers);
+	const envKeys = new Set<string>();
+	for (const cfg of Object.values(exported.mcpServers)) {
+		for (const key of Object.keys(cfg.env ?? {})) {
+			envKeys.add(key);
+		}
+	}
+	return {
+		bundle: exported.bundle,
+		description: exported.description,
+		resolvedCount: resolvedServers.length,
+		unresolvedCount: exported.unresolvedServers.length,
+		resolvedServers,
+		unresolvedServers: [...exported.unresolvedServers],
+		envVarCount: envKeys.size,
+	};
+}
+
+/**
+ * Formats an exported bundle configuration as GitHub-Flavored Markdown.
+ */
+export function formatBundleExportMarkdown(
+	exported: ExportedBundleConfig,
+	opts: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeBundleExport(exported);
+	const lines: string[] = [
+		`## mcphub Bundle Export: \`${escapeListMdCell(exported.bundle)}\``,
+		"",
+		exported.description,
+		"",
+		`- **Resolved Servers:** ${summary.resolvedCount}`,
+		`- **Unresolved Servers:** ${summary.unresolvedCount}`,
+		`- **Required Env Vars:** ${summary.envVarCount}`,
+		"",
+	];
+
+	if (opts.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	const entries = Object.entries(exported.mcpServers);
+	if (entries.length > 0) {
+		lines.push("| Server | Transport/Command | Args | Env Keys |", "|---|---|---|---|");
+		for (const [name, cfg] of entries) {
+			const cmd = cfg.command ?? cfg.url ?? cfg.type ?? "stdio";
+			const argsText = (cfg.args ?? []).join(" ");
+			const envList = Object.keys(cfg.env ?? {})
+				.sort()
+				.join(", ");
+			lines.push(
+				`| \`${escapeListMdCell(name)}\` | \`${escapeListMdCell(cmd)}\` | ${argsText ? `\`${escapeListMdCell(argsText)}\`` : "—"} | ${envList ? `\`${escapeListMdCell(envList)}\`` : "—"} |`,
+			);
+		}
+		lines.push("");
+	}
+
+	if (exported.unresolvedServers.length > 0) {
+		lines.push(
+			`- **Unresolved Servers:** ${exported.unresolvedServers.map((s) => `\`${escapeListMdCell(s)}\``).join(", ")}`,
+			"",
+		);
+	}
+
+	return `${lines.join("\n")}\n`;
+}
+
 /**
  * Resolves a curated bundle into an `mcpServers` map suitable for AI client configs.
  */
@@ -1020,7 +1101,7 @@ export function exportBundleConfig(
 const exportCmd = defineCommand({
 	meta: {
 		name: "export",
-		description: "Export a bundle's server definitions as portable mcpServers JSON",
+		description: "Export a bundle's server definitions as portable mcpServers JSON or Markdown",
 	},
 	args: {
 		name: {
@@ -1030,7 +1111,7 @@ const exportCmd = defineCommand({
 		},
 		output: {
 			type: "string",
-			description: "Write exported mcpServers JSON to a file instead of stdout",
+			description: "Write exported mcpServers JSON or Markdown report to a file",
 			alias: "o",
 		},
 		include: {
@@ -1043,17 +1124,39 @@ const exportCmd = defineCommand({
 		},
 		json: {
 			type: "boolean",
-			description: "Output JSON summary when writing to --output",
+			description: "Output JSON summary when writing to --output or using --summary-only",
+			default: false,
+		},
+		markdown: {
+			type: "boolean",
+			description: "Output Markdown bundle export report",
+			default: false,
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Include only aggregate counts in --markdown, --json, or text output",
 			default: false,
 		},
 	},
 	async run({ args }) {
+		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath = (args.output as string | undefined)?.trim();
+
+		if (asJson && asMarkdown) {
+			console.error(pc.red("Options --json and --markdown cannot be used together."));
+			process.exit(1);
+		}
+
 		const includeList = args.include ? (args.include as string).split(",") : [];
 		const excludeList = args.exclude ? (args.exclude as string).split(",") : [];
 		const exported = exportBundleConfig(args.name, excludeList, includeList);
 		if (!exported) {
 			const msg = `Bundle "${args.name}" not found.`;
-			if (args.json) {
+			if (asJson) {
 				console.log(JSON.stringify({ error: msg }, null, 2));
 			} else {
 				console.error(`${pc.red("✗")} ${msg}`);
@@ -1062,12 +1165,45 @@ const exportCmd = defineCommand({
 			process.exit(1);
 		}
 
+		if (asMarkdown) {
+			const md = formatBundleExportMarkdown(exported, { summaryOnly });
+			if (outputPath) {
+				const written = writeBundleReportOutput(outputPath, md);
+				console.log(
+					`\n${pc.green("✓")} Bundle export Markdown report written to ${pc.cyan(written)}\n`,
+				);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
+		if (summaryOnly) {
+			const summary = summarizeBundleExport(exported);
+			if (asJson) {
+				const jsonOut = JSON.stringify(summary, null, 2);
+				if (outputPath) {
+					writeBundleReportOutput(outputPath, `${jsonOut}\n`);
+				}
+				console.log(jsonOut);
+			} else if (outputPath) {
+				const md = formatBundleExportMarkdown(exported, { summaryOnly: true });
+				const written = writeBundleReportOutput(outputPath, md);
+				console.log(`\n${pc.green("✓")} Bundle export summary written to ${pc.cyan(written)}\n`);
+			} else {
+				console.log(
+					`${summary.bundle}: ${summary.resolvedCount} resolved, ${summary.unresolvedCount} unresolved, ${summary.envVarCount} env vars`,
+				);
+			}
+			return;
+		}
+
 		const payload = `${JSON.stringify({ mcpServers: exported.mcpServers }, null, 2)}\n`;
-		if (args.output) {
-			const targetPath = path.resolve(args.output);
+		if (outputPath) {
+			const targetPath = path.resolve(outputPath);
 			fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 			fs.writeFileSync(targetPath, payload, "utf-8");
-			if (args.json) {
+			if (asJson) {
 				console.log(
 					JSON.stringify(
 						{
