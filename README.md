@@ -129,6 +129,10 @@ npx mcphub bundle list --summary-only --json
 npx mcphub bundle show devops --json
 npx mcphub bundle show devops --mcp-config
 npx mcphub bundle show devops --env-template
+
+# Preview or install a curated bundle with Markdown/JSON reporting
+npx mcphub bundle install web-developer --dry-run --markdown -o bundle-plan.md
+npx mcphub bundle install web-developer --dry-run --summary-only --json
 ```
 
 ## Available Bundles

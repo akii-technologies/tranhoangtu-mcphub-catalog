@@ -30,6 +30,132 @@ import {
 
 const VALID_CLIENTS = getValidClientTypes();
 
+export interface BundleInstallDryRunServer {
+	name: string;
+	found: boolean;
+	error?: string;
+	targetClients?: Array<{
+		clientType: ClientType;
+		displayName: string;
+		action: "create" | "overwrite";
+	}>;
+}
+
+export interface BundleInstallDryRunPayload {
+	dryRun: true;
+	bundle: string;
+	servers: BundleInstallDryRunServer[];
+}
+
+export interface BundleInstallLiveResult {
+	name: string;
+	ok: boolean;
+	error?: string;
+}
+
+export interface BundleInstallLivePayload {
+	dryRun: false;
+	bundle: string;
+	passed: number;
+	failed: number;
+	results: BundleInstallLiveResult[];
+}
+
+export type BundleInstallOutcome = BundleInstallDryRunPayload | BundleInstallLivePayload;
+
+export interface BundleInstallSummary {
+	bundle: string;
+	dryRun: boolean;
+	serverCount: number;
+	readyOrInstalledCount: number;
+	missingOrFailedCount: number;
+}
+
+/**
+ * Computes aggregate counts for a dry-run or live `mcphub bundle install` report.
+ */
+export function summarizeBundleInstall(report: BundleInstallOutcome): BundleInstallSummary {
+	if (report.dryRun) {
+		const readyOrInstalledCount = report.servers.filter((s) => s.found).length;
+		return {
+			bundle: report.bundle,
+			dryRun: true,
+			serverCount: report.servers.length,
+			readyOrInstalledCount,
+			missingOrFailedCount: report.servers.length - readyOrInstalledCount,
+		};
+	}
+	return {
+		bundle: report.bundle,
+		dryRun: false,
+		serverCount: report.results.length,
+		readyOrInstalledCount: report.passed,
+		missingOrFailedCount: report.failed,
+	};
+}
+
+/**
+ * Formats a `mcphub bundle install` dry-run plan or live execution report as GitHub-Flavored Markdown.
+ */
+export function formatBundleInstallMarkdown(
+	report: BundleInstallOutcome,
+	opts: { summaryOnly?: boolean } = {},
+): string {
+	const summary = summarizeBundleInstall(report);
+	const heading = report.dryRun
+		? `## mcphub Bundle Install Plan (Dry Run): \`${escapeListMdCell(report.bundle)}\``
+		: `## mcphub Bundle Install Report: \`${escapeListMdCell(report.bundle)}\``;
+	const okLabel = report.dryRun ? "Resolved" : "Installed";
+	const errLabel = report.dryRun ? "Missing" : "Failed";
+
+	const lines = [
+		heading,
+		"",
+		`- **Servers:** ${summary.serverCount}`,
+		`- **${okLabel}:** ${summary.readyOrInstalledCount}`,
+		`- **${errLabel}:** ${summary.missingOrFailedCount}`,
+		"",
+	];
+
+	if (opts.summaryOnly) {
+		return `${lines.join("\n")}\n`;
+	}
+
+	if (report.dryRun) {
+		lines.push("| Server | Status | Target Clients | Error |", "|---|---|---|---|");
+		for (const item of report.servers) {
+			const status = item.found ? "planned" : "missing";
+			const targets =
+				item.found && item.targetClients && item.targetClients.length > 0
+					? item.targetClients.map((t) => `${t.clientType}:${t.action}`).join(", ")
+					: item.found
+						? "no detected clients"
+						: "—";
+			const errText = item.error ? escapeListMdCell(item.error) : "—";
+			lines.push(
+				`| \`${escapeListMdCell(item.name)}\` | \`${status}\` | ${escapeListMdCell(targets)} | ${errText} |`,
+			);
+		}
+	} else {
+		lines.push("| Server | Status | Error |", "|---|---|---|");
+		for (const item of report.results) {
+			const status = item.ok ? "installed" : "failed";
+			const errText = item.error ? escapeListMdCell(item.error) : "—";
+			lines.push(`| \`${escapeListMdCell(item.name)}\` | \`${status}\` | ${errText} |`);
+		}
+	}
+
+	lines.push("");
+	return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Writes a bundle install report payload to disk, creating missing parent directories if needed.
+ */
+export function writeBundleReportOutput(outputPath: string, content: string): string {
+	return writeListOutputFile(outputPath, content);
+}
+
 export type BundleSortField = "name" | "servers";
 
 /**
@@ -495,11 +621,32 @@ const installCmd = defineCommand({
 			description: "Output results as JSON",
 			default: false,
 		},
+		markdown: {
+			type: "boolean",
+			description: "Output bundle install report as a Markdown table",
+			default: false,
+		},
+		output: {
+			type: "string",
+			description: "Write JSON or Markdown report to a file",
+			alias: "o",
+		},
+		"summary-only": {
+			type: "boolean",
+			description: "Include only aggregate counts in Markdown or --json output",
+			default: false,
+		},
 	},
 	async run({ args }) {
 		const targetClient = args.client as ClientType | undefined;
 		const isDryRun = Boolean(args["dry-run"] ?? (args as Record<string, unknown>).dryRun);
 		const asJson = Boolean(args.json);
+		const asMarkdown = Boolean(args.markdown);
+		const summaryOnly = Boolean(
+			args["summary-only"] ?? (args as Record<string, unknown>).summaryOnly,
+		);
+		const outputPath = args.output as string | undefined;
+		const suppressTextLogs = asJson || asMarkdown || Boolean(outputPath);
 
 		if (targetClient && !VALID_CLIENTS.includes(targetClient)) {
 			const msg = `Unknown client "${targetClient}". Valid options: ${VALID_CLIENTS.join(", ")}`;
@@ -540,19 +687,45 @@ const installCmd = defineCommand({
 					...buildInstallPlan(name, server.config, targetClient),
 				};
 			});
-			if (asJson) {
-				console.log(
-					JSON.stringify(
-						{
-							dryRun: true,
-							bundle: bundle.name,
-							servers: plans,
-						},
-						null,
-						2,
-					),
-				);
+			const dryPayload: BundleInstallDryRunPayload = {
+				dryRun: true,
+				bundle: bundle.name,
+				servers: plans,
+			};
+
+			if (asMarkdown) {
+				const md = formatBundleInstallMarkdown(dryPayload, { summaryOnly });
+				if (outputPath) {
+					const written = writeBundleReportOutput(outputPath, md);
+					console.log(
+						`\n${pc.green("✓")} Bundle install Markdown report written to ${pc.cyan(written)}\n`,
+					);
+				} else {
+					process.stdout.write(md);
+				}
 				return;
+			}
+
+			if (asJson) {
+				const jsonOut = JSON.stringify(
+					summaryOnly ? summarizeBundleInstall(dryPayload) : dryPayload,
+					null,
+					2,
+				);
+				if (outputPath) {
+					writeBundleReportOutput(outputPath, jsonOut);
+				}
+				console.log(jsonOut);
+				return;
+			}
+
+			if (outputPath || summaryOnly) {
+				const md = formatBundleInstallMarkdown(dryPayload, { summaryOnly });
+				if (outputPath) {
+					const written = writeBundleReportOutput(outputPath, md);
+					console.log(`\n${pc.green("✓")} Bundle install plan written to ${pc.cyan(written)}\n`);
+					return;
+				}
 			}
 
 			console.log(
@@ -573,13 +746,13 @@ const installCmd = defineCommand({
 			return;
 		}
 
-		if (!asJson) {
+		if (!suppressTextLogs) {
 			console.log(
 				`\n${pc.bold("Installing bundle:")} ${pc.cyan(bundle.name)} (${serverNames.length} servers)\n`,
 			);
 		}
 
-		const results: { name: string; ok: boolean; error?: string }[] = [];
+		const results: BundleInstallLiveResult[] = [];
 
 		for (const name of serverNames) {
 			const server = findServer(name);
@@ -588,12 +761,12 @@ const installCmd = defineCommand({
 				continue;
 			}
 
-			if (!asJson) {
+			if (!suppressTextLogs) {
 				process.stdout.write(`  Installing ${pc.cyan(name)}... `);
 			}
 			try {
-				// Try mcpman first unless a specific client is targeted or JSON output is requested
-				const useMcpman = !targetClient && !asJson && isMcpmanInstalled();
+				// Try mcpman first unless a specific client is targeted or structured report output is requested
+				const useMcpman = !targetClient && !suppressTextLogs && isMcpmanInstalled();
 				let ok = false;
 				if (useMcpman) {
 					ok = delegateToMcpman(server.package);
@@ -603,38 +776,62 @@ const installCmd = defineCommand({
 					ok = installResults.length > 0 && installResults.some((r) => r.success);
 				}
 				if (ok) {
-					if (!asJson) console.log(pc.green("✓"));
+					if (!suppressTextLogs) console.log(pc.green("✓"));
 					results.push({ name, ok: true });
 				} else {
-					if (!asJson) console.log(pc.red("✗"));
+					if (!suppressTextLogs) console.log(pc.red("✗"));
 					results.push({ name, ok: false, error: "No clients installed or install failed" });
 				}
 			} catch (err) {
-				if (!asJson) console.log(pc.red("✗"));
+				if (!suppressTextLogs) console.log(pc.red("✗"));
 				results.push({ name, ok: false, error: String(err) });
 			}
 		}
 
+		const livePayload: BundleInstallLivePayload = {
+			dryRun: false,
+			bundle: bundle.name,
+			passed: results.filter((r) => r.ok).length,
+			failed: results.filter((r) => !r.ok).length,
+			results,
+		};
+
+		if (asMarkdown) {
+			const md = formatBundleInstallMarkdown(livePayload, { summaryOnly });
+			if (outputPath) {
+				const written = writeBundleReportOutput(outputPath, md);
+				console.log(
+					`\n${pc.green("✓")} Bundle install Markdown report written to ${pc.cyan(written)}\n`,
+				);
+			} else {
+				process.stdout.write(md);
+			}
+			return;
+		}
+
 		if (asJson) {
-			console.log(
-				JSON.stringify(
-					{
-						dryRun: false,
-						bundle: bundle.name,
-						passed: results.filter((r) => r.ok).length,
-						failed: results.filter((r) => !r.ok).length,
-						results,
-					},
-					null,
-					2,
-				),
+			const jsonOut = JSON.stringify(
+				summaryOnly ? summarizeBundleInstall(livePayload) : livePayload,
+				null,
+				2,
 			);
+			if (outputPath) {
+				writeBundleReportOutput(outputPath, jsonOut);
+			}
+			console.log(jsonOut);
+			return;
+		}
+
+		if (outputPath) {
+			const md = formatBundleInstallMarkdown(livePayload, { summaryOnly });
+			const written = writeBundleReportOutput(outputPath, md);
+			console.log(`\n${pc.green("✓")} Bundle install report written to ${pc.cyan(written)}\n`);
 			return;
 		}
 
 		// Summary
-		const passed = results.filter((r) => r.ok).length;
-		const failed = results.filter((r) => !r.ok).length;
+		const passed = livePayload.passed;
+		const failed = livePayload.failed;
 		console.log();
 		console.log(
 			`  ${pc.green(`${passed} installed`)}${failed > 0 ? `, ${pc.red(`${failed} failed`)}` : ""}`,
