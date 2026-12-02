@@ -1,0 +1,29 @@
+name: revenue-scout
+package: mcp-remote
+source: npm
+description: Find and review sales opportunities in public social conversations with evidence and reply drafts. Uses a scoped
+  Revenue Scout API key.
+category: productivity
+tags:
+- sales
+- prospecting
+- leads
+- remote
+author: Akii Technologies
+verified: false
+config:
+  command: npx
+  args:
+  - -y
+  - mcp-remote@0.17.2
+  - https://revenuescout.ai/api/mcp
+  - --transport
+  - http-only
+  - --header
+  - Authorization:${REVENUE_SCOUT_AUTH_HEADER}
+  env:
+    REVENUE_SCOUT_AUTH_HEADER: ''
+links:
+  repo: https://github.com/akii-technologies/revenue-scout-plugins
+  docs: https://revenuescout.ai/product/agents
+  homepage: https://revenuescout.ai/product/agents
