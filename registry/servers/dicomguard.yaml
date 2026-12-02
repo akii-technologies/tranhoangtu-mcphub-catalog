@@ -1,9 +1,9 @@
 name: dicomguard
 package: "dicomguard"
 source: npm
-description: "Offline binary DICOM Part 10, DICOMweb, SR, NIfTI (.nii), NRRD (.nrrd), MetaImage (.mhd/.mha), FreeSurfer (.mgh) & BIDS NEMA PS3.15 de-identifier & burned-in PHI MCP server"
+description: "Offline binary DICOM Part 10, DICOMweb, SR, NIfTI, NRRD, MetaImage, FreeSurfer, GIfTI (.gii), EDF/EDF+ (.edf) & BIDS NEMA PS3.15 de-identifier & burned-in PHI MCP server"
 category: security
-tags: [dicom, nifti, nrrd, metaimage, neuroimaging, medical-imaging, pacs, radiology, hipaa, phi]
+tags: [dicom, nifti, nrrd, metaimage, gifti, edf, medical-imaging, pacs, radiology, hipaa]
 author: tranhoangtu-it
 verified: true
 config:
